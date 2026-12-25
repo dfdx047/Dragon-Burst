@@ -7,6 +7,68 @@ números de cada rodada, fica em [docs/ESTADO.md](docs/ESTADO.md).
 Each version in Portuguese, English and Spanish. The GitHub release text (what the app shows when it
 updates) is in [docs/release/](docs/release/).
 
+# 0.2.3: Estabilidade Mali, saves Android (FUSE) e ARMv8.0 · Mali stability, Android saves (FUSE) and ARMv8.0 · Estabilidad Mali, guardados Android (FUSE) y ARMv8.0 (2026-12-25)
+
+## PT
+
+Correções de estabilidade para Mali (G57, G615, G52), saves no Android (FUSE), ARMv8.0 sem LSE e detecção de GPU/driver no launcher.
+
+Correções
+- Mali-G57 e Mali-G615 (ex.: Galaxy A17, Infinix, POCO X6 Pro): corrigido o VK_ERROR_DEVICE_LOST ao iniciar lutas (desativação do geometry shader de point sprites em GPUs Mali), proteção contra leitura fora dos limites no vertex fetch, compilação serial automática de pipelines, corte de viewport/scissor dentro do render pass, robustez de pipeline mantida ativa em Mali e constantes finitas em shaders.
+- Saves no Android: corrigida a detecção de pastas no sistema de arquivos POSIX quando o armazenamento FUSE do Android devolve DT_UNKNOWN, restaurando a listagem de pastas de save.
+- CPUs ARMv8.0 (Snapdragon 665/685 e afins): isolados os arquivos de saída do SDK entre os builds ARMv8.2 e ARMv8.0, eliminando 170 instruções LSE que vazavam para a librexruntime_v80.so; ajustado o mapeamento de atributos de vértice para GPUs com limite de 16 localizações (ex.: Adreno 610).
+- Drivers Turnip e GPUs com poucos descritores: o Renut ajusta dinamicamente a tabela bindless de texturas (1024 a 8192) e usa fallback de profundidade D24S8 quando necessário. Se um driver Turnip falhar ao carregar (ex.: incompatibilidade de versão do Android), o app agora detecta o fallback silencioso, informa o motivo e já oferece abrir Drivers ou trocar para o Xenia na primeira falha.
+- Android 14+ (targetSdk 35): a biblioteca libgame.so agora é marcada como somente leitura após extração/desencriptação, respeitando a política W^X do sistema.
+- AYN Odin 3: corrigida a detecção do SoC CQ8725S para Adreno 830 com fallback pela placa (sun).
+
+Novidades
+- Novas opções do Burst Limit na aba Jogo: Atraso de entrada offline (frames) e Drama Pieces.
+- Modo V-Sync desligado no Renut usa apresentação MAILBOX no Android quando suportado.
+- Diagnóstico expandido em falhas de GPU no Android (VK_EXT_device_fault e dump de bindings).
+
+Problemas conhecidos
+- GPUs Mali-G52 e drivers Vulkan 1.1 muito antigos continuam abaixo do necessário para o Renut; caso o Renut recuse o driver ou feche, use Desempenho > Renderizador > Xenia.
+
+## EN
+
+Stability fixes for Mali GPUs (G57, G615, G52), Android save detection (FUSE), LSE-free ARMv8.0 builds, and launcher GPU/driver handling.
+
+Fixes
+- Mali-G57 and Mali-G615 (e.g. Galaxy A17, Infinix, POCO X6 Pro): fixed VK_ERROR_DEVICE_LOST when entering fights (disabled point-sprite geometry shader on Mali), added vertex-fetch bounds clamping, automatic serial pipeline compilation, viewport/scissor re-application inside render passes, pipeline robustness kept enabled on Mali, and finite shader constants.
+- Android saves: fixed POSIX directory detection when Android FUSE storage returns DT_UNKNOWN, restoring save directory listing.
+- ARMv8.0 CPUs (Snapdragon 665/685 and similar): isolated SDK build outputs between ARMv8.2 and ARMv8.0 builds, removing 170 LSE instructions that leaked into librexruntime_v80.so; compacted vertex input locations for 16-location GPUs (e.g. Adreno 610).
+- Turnip drivers and low-descriptor GPUs: Renut now sizes its bindless texture table dynamically (1024 to 8192) and falls back to D24S8 depth when needed. If a Turnip driver fails to load (e.g. Android API mismatch), the app now detects the silent fallback, explains why, and offers Open Drivers or Switch to Xenia on the first failure.
+- Android 14+ (targetSdk 35): libgame.so is now marked read-only after extraction/decryption to comply with Android W^X dynamic code loading rules.
+- AYN Odin 3: fixed CQ8725S SoC detection to Adreno 830 via board fallback (sun).
+
+New
+- Added Burst Limit game options in the Game tab: Offline input delay (frames) and Drama Pieces.
+- Turning V-Sync off in Renut now uses MAILBOX presentation on Android when available.
+- Expanded Android GPU fault diagnostics (VK_EXT_device_fault and address binding dumps).
+
+Known issues
+- Mali-G52 GPUs and very old Vulkan 1.1 stock drivers remain below Renut requirements; if Renut rejects the driver or closes, use Performance > Renderer > Xenia.
+
+## ES
+
+Correcciones de estabilidad para GPU Mali (G57, G615, G52), detección de partidas guardadas en Android (FUSE), compilación ARMv8.0 sin LSE y detección de GPU/driver en el launcher.
+
+Correcciones
+- Mali-G57 y Mali-G615 (p. ej. Galaxy A17, Infinix, POCO X6 Pro): corregido el VK_ERROR_DEVICE_LOST al entrar en combates (desactivado el geometry shader de point sprites en Mali), protección de límites en vertex fetch, compilación en serie automática de pipelines, reaplicación de viewport/scissor dentro del render pass, robustez de pipeline mantenida activa en Mali y constantes finitas en shaders.
+- Partidas guardadas en Android: corregida la detección de carpetas en POSIX cuando el almacenamiento FUSE de Android devuelve DT_UNKNOWN, restaurando el listado de carpetas de guardado.
+- CPU ARMv8.0 (Snapdragon 665/685 y similares): aislados los archivos de salida del SDK entre ARMv8.2 y ARMv8.0, eliminando 170 instrucciones LSE que se filtraban en librexruntime_v80.so; ajustadas las ubicaciones de entrada de vértices para GPU con límite de 16 ubicaciones (p. ej. Adreno 610).
+- Drivers Turnip y GPU con pocos descriptores: Renut ajusta dinámicamente la tabla bindless de texturas (1024 a 8192) y usa profundidad D24S8 como alternativa cuando hace falta. Si un driver Turnip falla al cargar (p. ej. incompatibilidad de versión de Android), la app ahora detecta la vuelta silenciosa al driver del sistema, explica el motivo y ofrece Abrir drivers o Usar Xenia desde el primer fallo.
+- Android 14+ (targetSdk 35): libgame.so ahora se marca como solo lectura tras extraerla/descifrarla para cumplir la política W^X de Android.
+- AYN Odin 3: corregida la detección del SoC CQ8725S como Adreno 830 mediante el respaldo por placa (sun).
+
+Novedades
+- Nuevas opciones de Burst Limit en la pestaña Juego: Retraso de entrada sin conexión (fotogramas) y Drama Pieces.
+- Con V-Sync desactivado en Renut ahora se usa presentación MAILBOX en Android cuando está disponible.
+- Diagnóstico ampliado en fallos de GPU en Android (VK_EXT_device_fault y volcado de bindings).
+
+Problemas conocidos
+- Las GPU Mali-G52 y drivers Vulkan 1.1 muy antiguos siguen por debajo de lo necesario para Renut; si Renut rechaza el driver o se cierra, use Rendimiento > Renderizador > Xenia.
+
 # 0.2.2: APK universal ARMv8.2 + ARMv8.0 · Universal APK ARMv8.2 + ARMv8.0 · APK universal ARMv8.2 + ARMv8.0 (2026-11-10)
 
 ## PT
