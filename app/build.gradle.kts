@@ -222,12 +222,8 @@ val legacyBuild = tasks.register<Exec>("legacyNativeBuild") {
 }
 val legacyNative = tasks.register<Sync>("legacyNative") {
     dependsOn(legacyBuild)
+    // SDK 0199 respeita REXGLUE_OUTPUT_DIR: librexruntime_v80.so e librexgpu-xenos_v80.so saem isolados em legacyObjDir.
     from(legacyObjDir) { include("*_v80.so") }
-    // O SDK fixa a saida do librexruntime em out/<plataforma> (o plugin da GPU e copiado para junto do libgame.so,
-    // o runtime nao): sem esta linha o APK ia sem librexruntime_v80.so e o jogo nao abria nos CPUs ARMv8.0.
-    from(rootProject.file("external/burstlimit/thirdparty/rexglue-sdk/out/linux-arm64")) {
-        include("librexruntime_v80.so")
-    }
     into(layout.buildDirectory.dir("legacy-jni/arm64-v8a"))
 }
 
