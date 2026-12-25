@@ -40,6 +40,8 @@ DragonBurst-logs-*.zip
 *.zip
 *.dfc
 logs/
+reports/
+APK/
 *.log
 *.hprof
 /tmp/

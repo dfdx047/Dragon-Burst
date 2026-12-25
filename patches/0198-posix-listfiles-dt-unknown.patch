@@ -1,0 +1,26 @@
+Android FUSE/sdcardfs: readdir() pode devolver d_type == DT_UNKNOWN para subdiretorios em
+/storage/emulated/0/Android/data/..., fazendo ListFiles() marcar pastas de save (ex.: "Game Data.dat")
+como arquivos e ContentManager::ListContent() devolver 0 saves (Issue #11).
+
+stat() ja e chamado para cada entrada; usar S_ISDIR(st.st_mode) (com verificacao de sucesso do stat)
+para classificar diretorios em qualquer filesystem POSIX/Android.
+
+--- a/src/core/filesystem_posix.cpp
++++ b/src/core/filesystem_posix.cpp
+@@ -300,10 +300,12 @@ std::vector<FileInfo> ListFiles(const std::filesystem::path& path) {
+ 
+     info.name = ent->d_name;
+     struct stat st;
+-    stat((path / info.name).c_str(), &st);
++    if (stat((path / info.name).c_str(), &st) != 0) {
++      continue;
++    }
+     info.create_timestamp = convertUnixtimeToWinFiletime(st.st_ctime);
+     info.access_timestamp = convertUnixtimeToWinFiletime(st.st_atime);
+     info.write_timestamp = convertUnixtimeToWinFiletime(st.st_mtime);
+     info.path = path;
+-    if (ent->d_type == DT_DIR) {
++    if (S_ISDIR(st.st_mode)) {
+       info.type = FileInfo::Type::kDirectory;
+       info.total_size = 0;
+     } else {
