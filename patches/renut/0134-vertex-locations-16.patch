@@ -1,0 +1,91 @@
+Dragon Burst renut/0134 (adapted from DragonBlast renut/0209): vertex input locations for 16-attribute GPUs
+(Adreno 610, Xiaomi Mi A3 / Snapdragon 685 with Turnip). Moves TexCoord 4-7 below location 16 (into slots 1-4,
+swapping with Position 1-4) and adds SetMaxVertexInputLocations so zero-stream entries above the device's
+maxVertexInputAttributes are dropped.
+
+--- a/app/thirdparty/reblue-XenosRecomp/XenosRecomp/shader_common.h
++++ b/app/thirdparty/reblue-XenosRecomp/XenosRecomp/shader_common.h
+@@ -28,11 +28,13 @@
+ // SPIR-V vertex input locations for reNut, shared with its host input-layout
+ // builder. Covers every vertex element N&B's shaders declare. Like reblue's
+ // above, only a define: the recompiler reads it under RENUT_RECOMP.
++// Dragon Burst (renut/0134): keep active inputs (Position 0, Normal, Tangent, Binormal, TexCoord 0-7,
++// Color 0-1, BlendWeight, BlendIndices) below location 16 for 16-attribute GPUs (Adreno 610 with Turnip).
+ #define RENUT_VERTEX_INPUT_LOCATIONS(X) \
+     X(Position,  0,  0) \
+-    X(Position,  1,  1) \
+-    X(Position,  2,  2) \
+-    X(Position,  3,  3) \
+-    X(Position,  4,  4) \
++    X(TexCoord,  4,  1) \
++    X(TexCoord,  5,  2) \
++    X(TexCoord,  6,  3) \
++    X(TexCoord,  7,  4) \
+     X(Normal,    0,  5) \
+     X(Tangent,   0,  6) \
+     X(Binormal,  0,  7) \
+@@ -45,10 +47,10 @@
+     X(Color,     1, 13) \
+     X(BlendWeight,  0, 14) \
+     X(BlendIndices, 0, 15) \
+-    X(TexCoord,  4, 16) \
+-    X(TexCoord,  5, 17) \
+-    X(TexCoord,  6, 18) \
+-    X(TexCoord,  7, 19) \
++    X(Position,  1, 16) \
++    X(Position,  2, 17) \
++    X(Position,  3, 18) \
++    X(Position,  4, 19) \
+     X(TexCoord,  8, 20) \
+     X(TexCoord,  9, 21) \
+     X(TexCoord, 10, 22)
+--- a/app/src/renut_engine/gpu/render/vertex_format.h
++++ b/app/src/renut_engine/gpu/render/vertex_format.h
+@@ -114,4 +114,8 @@
+ 
+ const char *UsageSemantic(u8 usage);
+ 
++// Dragon Burst (renut/0134): device maxVertexInputAttributes; drop elements and zero-streams above it
++// (Adreno 610 has 16).
++void SetMaxVertexInputLocations(u32 count);
++
+ } // namespace renut::gpu
+--- a/app/src/renut_engine/gpu/render/vertex_format.cpp
++++ b/app/src/renut_engine/gpu/render/vertex_format.cpp
+@@ -43,6 +43,9 @@
+     "BINORMAL", "TESSFACTOR", "POSITIONT", "COLOR", "FOG", "DEPTH", "SAMPLE",
+ };
+ 
++// Dragon Burst (renut/0134): SetMaxVertexInputLocations.
++u32 g_max_vertex_locations = 32;
++
+ // Shared with the shaders through shader_common.h.
+ bool InputLocation(u8 usage, u8 usage_index, u32 &location) {
+   struct Row {
+@@ -400,6 +403,8 @@
+   return type;
+ }
+ 
++void SetMaxVertexInputLocations(u32 count) { g_max_vertex_locations = count; }  // renut/0134
++
+ const char *UsageSemantic(u8 usage) {
+   return usage < std::size(kUsageSemantics) ? kUsageSemantics[usage] : "TEXCOORD";
+ }
+@@ -417,6 +422,8 @@
+     host.usage_index = element.UsageIndex;
+     if (!InputLocation(host.usage, host.usage_index, host.location))
+       continue;  // not an input any N&B shader declares
++    if (host.location >= g_max_vertex_locations)
++      continue;  // Dragon Burst (renut/0134): above the device's limit
+     // A repeated semantic would make the input layout invalid; the first wins.
+     const bool repeated = std::any_of(
+         std::begin(layout.streams), std::end(layout.streams), [&](const HostVertexStream &s) {
+@@ -481,6 +488,8 @@
+ #undef RENUT_ROW
+   };
+   for (const Row &row : kRows) {
++    if (row.location >= g_max_vertex_locations)  // Dragon Burst (renut/0134)
++      continue;
+     const bool present =
+         std::any_of(layout.input_elements.begin(), layout.input_elements.end(),
+                     [&](const plume::RenderInputElement &e) { return e.location == row.location; });

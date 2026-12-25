@@ -1,0 +1,18 @@
+Dragon Blast (Issue #13): enable 4-descriptor-set merged draw layout on any non-Turnip Vulkan GPU
+reporting maxBoundDescriptorSets < 5 (e.g. Mali-G57 MC2 / Helio G200 / Mali-G52 stock drivers),
+not only on Qualcomm Adreno stock drivers.
+
+--- a/app/src/renut_engine/gpu/backend/video.cpp
++++ b/app/src/renut_engine/gpu/backend/video.cpp
+@@ -1112,8 +1112,9 @@
+   // crashes in vkCreatePipelineLayout on the 8-set draw layout, the Odin 3's (1.4) took it. Below 5 the sets are
+   // merged instead (below).
+   const uint32_t max_sets = s.device->getCapabilities().maxBoundDescriptorSets;
+-  SetDrawSetsCompact(IsVulkan() && max_sets < 8 && (!adreno || (qualcomm_driver && max_sets >= 5)));
+-  if (IsVulkan() && qualcomm_driver && s.device->getCapabilities().maxBoundDescriptorSets < 5)
++  const bool turnip_driver = adreno && !qualcomm_driver;
++  SetDrawSetsCompact(IsVulkan() && max_sets < 8 && !turnip_driver && max_sets >= 5);
++  if (IsVulkan() && !turnip_driver && max_sets < 5)
+     SetDrawSetsMerged(true);
+   if (DrawSetsMerged())
+     RGPU_INFO("Draw layout: textures and samplers in one set, 4 sets ({} bound at most)",

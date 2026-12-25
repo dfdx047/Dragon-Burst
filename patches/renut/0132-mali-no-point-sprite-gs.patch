@@ -1,0 +1,20 @@
+Dragon Blast (ported from ProjectSwordMan renut/0061): skip point_sprite_gs on Mali GPUs (vendor 0x13B5)
+only, avoiding deterministic SIGSEGV inside libGLES_mali.so on point-topology geometry shaders while keeping
+rectangle_list_gs on Mali and both geometry shaders on Adreno.
+
+diff --git a/app/src/renut_engine/gpu/backend/video.cpp b/app/src/renut_engine/gpu/backend/video.cpp
+--- a/app/src/renut_engine/gpu/backend/video.cpp
++++ b/app/src/renut_engine/gpu/backend/video.cpp
+@@ -382,6 +382,12 @@ void BuildRectangleListShader(VideoState &s) {
+   }
+   s.rectangle_list_gs =
+       CreateHostShader(s.device.get(), RENUT_HOST_SHADER(rectangle_list_gs), "rectangle_list_gs");
++#if defined(__ANDROID__)
++  if (uint32_t(s.device->getDescription().vendor) == 0x13B5) {
++    RGPU_INFO("Mali: point_sprite_gs disabled (avoids libGLES_mali.so point GS crash; rectangle_list_gs kept)");
++    return;
++  }
++#endif
+   // Dragon Burst: without shaderInt64 (or swordman_renut_point_ubo) the variant reading SharedConstants from set 7.
+   // The 64-bit one is not even created then: its module declares Int64, which the driver does not have.
+   const bool point_ubo = IsVulkan() && PointSpriteUbo();

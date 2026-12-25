@@ -1,0 +1,359 @@
+Dragon Fury renut/0208: on Android a device loss says why. VK_EXT_device_fault (the driver's fault address and
+description), VK_EXT_device_address_binding_report through a debug-utils messenger (a ring of the GPU address ranges
+bound and unbound, with each image's and buffer's size, format and usage), and plume_android_binding_dump() for
+renut_glue to write gpu_bindings.txt. All optional: without the extensions nothing changes.
+
+--- a/app/thirdparty/plume/plume_vulkan.cpp
++++ b/app/thirdparty/plume/plume_vulkan.cpp
+@@ -18,6 +18,8 @@
+ #include <cstring>
+ #include <new>
+ #include <unordered_map>
++#include <chrono>
++#include <mutex>
+ 
+ #if defined(__ANDROID__)
+ #include <dlfcn.h>
+@@ -259,9 +261,186 @@
+     extern "C" void zandatsu_gpu_gate();
+     extern "C" void zandatsu_gpu_lost(const char *call);
+ 
++    // Dragon Fury (renut/0208, VK_EXT_device_address_binding_report): the driver's binds and unbinds of GPU address
++    // ranges (an image's, a buffer's, a VkDeviceMemory's), the last 16384 in a ring, each with what the object was
++    // (AndroidDescribeObject); a device fault's address is looked up in it (AndroidBindingsAt).
++    struct AndroidBindingEvent {
++        uint64_t base = 0, size = 0, handle = 0;
++        int64_t when_us = 0;
++        uint32_t objectType = 0;
++        bool unbind = false;
++        char desc[72] = {};
++    };
++    static std::mutex AndroidBindingMutex;
++    static std::vector<AndroidBindingEvent> AndroidBindingRing;
++    static uint64_t AndroidBindingTotal = 0;
++    static std::unordered_map<uint64_t, std::string> AndroidObjectDescs;
++    static VkDebugUtilsMessengerEXT AndroidMessenger = VK_NULL_HANDLE;
++    static bool AndroidBindingReport = false;
++
++    static int64_t AndroidNowUs() {
++        return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
++    }
++
++    static void AndroidDescribeObject(uint64_t handle, const char *desc) {
++        if (!AndroidBindingReport) return;
++        std::lock_guard<std::mutex> lock(AndroidBindingMutex);
++        AndroidObjectDescs[handle] = desc;
++    }
++
++    static void AndroidForgetObject(uint64_t handle) {
++        if (!AndroidBindingReport) return;
++        std::lock_guard<std::mutex> lock(AndroidBindingMutex);
++        AndroidObjectDescs.erase(handle);
++    }
++
++    static VKAPI_ATTR VkBool32 VKAPI_CALL AndroidMessengerCallback(VkDebugUtilsMessageSeverityFlagBitsEXT, VkDebugUtilsMessageTypeFlagsEXT types,
++        const VkDebugUtilsMessengerCallbackDataEXT *data, void *) {
++        if (!(types & VK_DEBUG_UTILS_MESSAGE_TYPE_DEVICE_ADDRESS_BINDING_BIT_EXT) || data == nullptr) return VK_FALSE;
++        const VkDeviceAddressBindingCallbackDataEXT *binding = nullptr;
++        for (const VkBaseInStructure *next = static_cast<const VkBaseInStructure *>(data->pNext); next != nullptr; next = next->pNext) {
++            if (next->sType == VK_STRUCTURE_TYPE_DEVICE_ADDRESS_BINDING_CALLBACK_DATA_EXT) {
++                binding = reinterpret_cast<const VkDeviceAddressBindingCallbackDataEXT *>(next);
++            }
++        }
++        if (binding == nullptr) return VK_FALSE;
++        AndroidBindingEvent e;
++        e.base = binding->baseAddress;
++        e.size = binding->size;
++        e.unbind = binding->bindingType == VK_DEVICE_ADDRESS_BINDING_TYPE_UNBIND_EXT;
++        e.when_us = AndroidNowUs();
++        if (data->objectCount > 0 && data->pObjects != nullptr) {
++            e.objectType = uint32_t(data->pObjects[0].objectType);
++            e.handle = data->pObjects[0].objectHandle;
++        }
++        std::lock_guard<std::mutex> lock(AndroidBindingMutex);
++        auto it = AndroidObjectDescs.find(e.handle);
++        if (it != AndroidObjectDescs.end()) snprintf(e.desc, sizeof(e.desc), "%s", it->second.c_str());
++        if (AndroidBindingRing.size() < 65536) AndroidBindingRing.push_back(e);
++        else AndroidBindingRing[AndroidBindingTotal % 65536] = e;
++        AndroidBindingTotal++;
++        return VK_FALSE;
++    }
++
++    // The ranges that held 'va' (its 4 KB page), newest first: bind or unbind, when, object type (8 memory, 9 buffer,
++    // 10 image) and what it was.
++    static std::string AndroidBindingsAt(uint64_t va) {
++        if (!AndroidBindingReport) return "; (sem VK_EXT_device_address_binding_report)";
++        std::lock_guard<std::mutex> lock(AndroidBindingMutex);
++        const uint64_t page = va & ~uint64_t(0xFFF);
++        const int64_t now = AndroidNowUs();
++        const size_t n = AndroidBindingRing.size();
++        std::string text;
++        char line[320];
++        uint32_t found = 0;
++        for (size_t k = 0; k < n && found < 10; k++) {
++            const AndroidBindingEvent &e = AndroidBindingRing[(AndroidBindingTotal - 1 - k) % (n < 65536 ? n : 65536)];
++            if (e.base < page + 0x1000 && page < e.base + e.size) {
++                std::string desc = e.desc;
++                if (desc.empty()) {
++                    auto it = AndroidObjectDescs.find(e.handle);
++                    if (it != AndroidObjectDescs.end()) desc = it->second + " (vivo)";
++                }
++                snprintf(line, sizeof(line), " | %s tipo %u 0x%llx [0x%llx +0x%llx] %.3f s antes: %s", e.unbind ? "UNBIND" : "bind", e.objectType,
++                    (unsigned long long)e.handle, (unsigned long long)e.base, (unsigned long long)e.size, double(now - e.when_us) / 1e6, desc.c_str());
++                text += line;
++                found++;
++            }
++        }
++        snprintf(line, sizeof(line), "; binds no anel %llu (de %llu)%s", (unsigned long long)n, (unsigned long long)AndroidBindingTotal, found ? "" : ", nenhum com o endereco");
++        std::string head = line;
++        // What the ring holds (object type, bind/unbind) and the ranges nearest below and above the address.
++        uint64_t counts[16][2] = {};
++        const AndroidBindingEvent *below = nullptr, *above = nullptr;
++        for (size_t k = 0; k < n; k++) {
++            const AndroidBindingEvent &e = AndroidBindingRing[k];
++            counts[e.objectType < 16 ? e.objectType : 15][e.unbind ? 1 : 0]++;
++            if (e.base <= va && (!below || e.base > below->base || (e.base == below->base && e.when_us > below->when_us))) below = &e;
++            if (e.base > va && (!above || e.base < above->base)) above = &e;
++        }
++        for (uint32_t t = 0; t < 16; t++) {
++            if (counts[t][0] || counts[t][1]) {
++                snprintf(line, sizeof(line), "; tipo %u: %llu binds %llu unbinds", t, (unsigned long long)counts[t][0], (unsigned long long)counts[t][1]);
++                head += line;
++            }
++        }
++        for (const AndroidBindingEvent *e : {below, above}) {
++            if (!e) continue;
++            snprintf(line, sizeof(line), " | perto: %s tipo %u 0x%llx [0x%llx +0x%llx] %.3f s antes: %s", e->unbind ? "UNBIND" : "bind", e->objectType,
++                (unsigned long long)e->handle, (unsigned long long)e->base, (unsigned long long)e->size, double(now - e->when_us) / 1e6, e->desc);
++            head += line;
++        }
++        return head + text;
++    }
++
++    // Every event in the ring, oldest first, one a line (renut_glue writes it to gpu_bindings.txt at a device loss).
++    static std::string AndroidBindingDumpText;
++    extern "C" const char *plume_android_binding_dump() {
++        std::lock_guard<std::mutex> lock(AndroidBindingMutex);
++        const size_t n = AndroidBindingRing.size();
++        const int64_t now = AndroidNowUs();
++        AndroidBindingDumpText.clear();
++        AndroidBindingDumpText.reserve(n * 110);
++        char line[256];
++        for (size_t k = 0; k < n; k++) {
++            const size_t i = n < 65536 ? k : (AndroidBindingTotal + k) % 65536;
++            const AndroidBindingEvent &e = AndroidBindingRing[i];
++            snprintf(line, sizeof(line), "%.6f %s %u 0x%llx 0x%llx 0x%llx %s\n", double(now - e.when_us) / 1e6, e.unbind ? "U" : "B", e.objectType,
++                (unsigned long long)e.handle, (unsigned long long)e.base, (unsigned long long)e.size, e.desc);
++            AndroidBindingDumpText += line;
++        }
++        return AndroidBindingDumpText.c_str();
++    }
++
++    // Dragon Fury (renut/0208, VK_EXT_device_fault): the device whose losses are described, and its query (null
++    // without the extension's deviceFault feature).
++    static VkDevice AndroidFaultDevice = VK_NULL_HANDLE;
++    static PFN_vkGetDeviceFaultInfoEXT AndroidFaultInfo = nullptr;
++
++    // The driver's account of the loss, appended to the call: its description, the faulting GPU addresses (type:
++    // 1 read, 2 write, 3 execute of an invalid address, 4 instruction pointer unknown, 5 invalid, 6 fault) and its
++    // vendor codes. Empty when the driver gives nothing.
++    static std::string AndroidDeviceFaultText() {
++        if (!AndroidFaultInfo || AndroidFaultDevice == VK_NULL_HANDLE)
++            return " (sem VK_EXT_device_fault)";
++        VkDeviceFaultCountsEXT counts = {};
++        counts.sType = VK_STRUCTURE_TYPE_DEVICE_FAULT_COUNTS_EXT;
++        if (AndroidFaultInfo(AndroidFaultDevice, &counts, nullptr) != VK_SUCCESS)
++            return " (device_fault: sem contagens)";
++        std::vector<VkDeviceFaultAddressInfoEXT> addresses(std::min(counts.addressInfoCount, 16u));
++        std::vector<VkDeviceFaultVendorInfoEXT> vendor(std::min(counts.vendorInfoCount, 16u));
++        counts.addressInfoCount = uint32_t(addresses.size());
++        counts.vendorInfoCount = uint32_t(vendor.size());
++        counts.vendorBinarySize = 0;
++        VkDeviceFaultInfoEXT info = {};
++        info.sType = VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_EXT;
++        info.pAddressInfos = addresses.empty() ? nullptr : addresses.data();
++        info.pVendorInfos = vendor.empty() ? nullptr : vendor.data();
++        const VkResult res = AndroidFaultInfo(AndroidFaultDevice, &counts, &info);
++        if (res != VK_SUCCESS && res != VK_INCOMPLETE)
++            return " (device_fault: sem info)";
++        char line[256];
++        std::string text = std::string("; device_fault: \"") + info.description + "\"";
++        for (uint32_t i = 0; i < counts.addressInfoCount && i < addresses.size(); i++) {
++            snprintf(line, sizeof(line), "; endereco tipo %u 0x%llx (precisao 0x%llx)", unsigned(addresses[i].addressType),
++                     (unsigned long long)addresses[i].reportedAddress, (unsigned long long)addresses[i].addressPrecision);
++            text += line;
++        }
++        for (uint32_t i = 0; i < counts.vendorInfoCount && i < vendor.size(); i++) {
++            snprintf(line, sizeof(line), "; fabricante \"%s\" codigo 0x%llx dados 0x%llx", vendor[i].description,
++                     (unsigned long long)vendor[i].vendorFaultCode, (unsigned long long)vendor[i].vendorFaultData);
++            text += line;
++        }
++        if (counts.addressInfoCount == 0 && counts.vendorInfoCount == 0)
++            text += "; sem enderecos nem codigos";
++        if (counts.addressInfoCount > 0 && !addresses.empty())
++            text += AndroidBindingsAt(addresses[0].reportedAddress);
++        return text;
++    }
++
+     static void ReportAndroidDeviceLost(VkResult res, const char *call) {
+         if (res == VK_ERROR_DEVICE_LOST) {
+-            zandatsu_gpu_lost(call);
++            zandatsu_gpu_lost((std::string(call) + AndroidDeviceFaultText()).c_str());
+         }
+     }
+ #endif
+@@ -416,6 +595,10 @@
+     };
+ 
+     static const std::unordered_set<std::string> OptionalInstanceExtensions = {
++#   if defined(__ANDROID__) && !defined(VULKAN_OBJECT_NAMES_ENABLED)
++        // Dragon Fury (renut/0208): the address binding reports' messenger (AndroidMessengerCallback).
++        VK_EXT_DEBUG_UTILS_EXTENSION_NAME,
++#   endif
+ #   if defined(__SWITCH__) && !defined(VULKAN_OBJECT_NAMES_ENABLED)
+         // Only to receive the driver's error messages (SetSwitchDriverMessageCallback).
+         VK_EXT_DEBUG_UTILS_EXTENSION_NAME,
+@@ -460,6 +643,9 @@
+ #   if defined(__ANDROID__)
+         // SwordMan (Android): GPU markers per draw (swordman_renut_gpu_markers), to find where a GPU hang stops.
+         VK_AMD_BUFFER_MARKER_EXTENSION_NAME,
++        // Dragon Fury (renut/0208): what the driver says of a VK_ERROR_DEVICE_LOST (ReportAndroidDeviceLost).
++        VK_EXT_DEVICE_FAULT_EXTENSION_NAME,
++        VK_EXT_DEVICE_ADDRESS_BINDING_REPORT_EXTENSION_NAME,
+ #   endif
+     };
+ 
+@@ -1285,11 +1471,22 @@
+             fprintf(stderr, "vmaCreateBuffer failed with error code 0x%X.\n", res);
+             return;
+         }
++#   if defined(__ANDROID__)
++        {
++            char d[96];
++            snprintf(d, sizeof(d), "buffer %llu bytes uso 0x%x mem 0x%llx+0x%llx", (unsigned long long)bufferInfo.size, unsigned(bufferInfo.usage),
++                (unsigned long long)allocationInfo.deviceMemory, (unsigned long long)allocationInfo.offset);
++            AndroidDescribeObject(uint64_t(vk), d);
++        }
++#   endif
+     }
+ 
+     VulkanBuffer::~VulkanBuffer() {
+         if (vk != VK_NULL_HANDLE) {
+             vmaDestroyBuffer(device->allocator, vk, allocation);
++#   if defined(__ANDROID__)
++            AndroidForgetObject(uint64_t(vk));
++#   endif
+         }
+     }
+ 
+@@ -1440,6 +1637,18 @@
+             fprintf(stderr, "vmaCreateImage failed with error code 0x%X.\n", res);
+             return;
+         }
++#   if defined(__ANDROID__)
++        {
++            char d[96];
++            snprintf(d, sizeof(d), "imagem %ux%ux%u niveis %u camadas %u fmt %d uso 0x%x mem 0x%llx+0x%llx", imageInfo.extent.width,
++                imageInfo.extent.height, imageInfo.extent.depth, imageInfo.mipLevels, imageInfo.arrayLayers, int(imageInfo.format),
++                unsigned(imageInfo.usage), (unsigned long long)allocationInfo.deviceMemory, (unsigned long long)allocationInfo.offset);
++            AndroidDescribeObject(uint64_t(vk), d);
++            snprintf(d, sizeof(d), "memoria da imagem %ux%u fmt %d (0x%llx)", imageInfo.extent.width, imageInfo.extent.height,
++                int(imageInfo.format), (unsigned long long)vk);
++            if (allocationInfo.offset == 0) AndroidDescribeObject(uint64_t(allocationInfo.deviceMemory), d);
++        }
++#   endif
+ 
+         createImageView(imageInfo.format);
+     }
+@@ -1459,6 +1668,9 @@
+ 
+         if (ownership && (vk != VK_NULL_HANDLE)) {
+             vmaDestroyImage(device->allocator, vk, allocation);
++#   if defined(__ANDROID__)
++            AndroidForgetObject(uint64_t(vk));
++#   endif
+         }
+     }
+     
+@@ -4954,6 +5166,24 @@
+             featuresChain = &pipelineRobustnessFeatures;
+         }
+ 
++#   if defined(__ANDROID__)
++        // Dragon Fury (renut/0208): VK_EXT_device_fault's feature (AndroidDeviceFaultText).
++        VkPhysicalDeviceFaultFeaturesEXT faultFeatures = {};
++        const bool faultFound = supportedOptionalExtensions.find(VK_EXT_DEVICE_FAULT_EXTENSION_NAME) != supportedOptionalExtensions.end();
++        if (faultFound) {
++            faultFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT;
++            faultFeatures.pNext = featuresChain;
++            featuresChain = &faultFeatures;
++        }
++        VkPhysicalDeviceAddressBindingReportFeaturesEXT bindingReportFeatures = {};
++        const bool bindingReportFound = supportedOptionalExtensions.find(VK_EXT_DEVICE_ADDRESS_BINDING_REPORT_EXTENSION_NAME) != supportedOptionalExtensions.end();
++        if (bindingReportFound) {
++            bindingReportFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ADDRESS_BINDING_REPORT_FEATURES_EXT;
++            bindingReportFeatures.pNext = featuresChain;
++            featuresChain = &bindingReportFeatures;
++        }
++#   endif
++
+         VkPhysicalDeviceFeatures2 deviceFeatures = {};
+         deviceFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+         deviceFeatures.pNext = featuresChain;
+@@ -5018,6 +5248,20 @@
+         }
+ 
+         // banjo-nx: the extension is enabled with the optional ones; its feature has to be asked for too.
++#   if defined(__ANDROID__)
++        const bool faultSupported = faultFound && faultFeatures.deviceFault;
++        if (faultSupported) {
++            faultFeatures.deviceFaultVendorBinary = VK_FALSE;
++            faultFeatures.pNext = createDeviceChain;
++            createDeviceChain = &faultFeatures;
++        }
++        if (bindingReportFound && bindingReportFeatures.reportAddressBinding && AndroidMessenger != VK_NULL_HANDLE) {
++            bindingReportFeatures.pNext = createDeviceChain;
++            createDeviceChain = &bindingReportFeatures;
++            AndroidBindingReport = true;
++        }
++#   endif
++
+         pipelineRobustness = pipelineRobustnessFound && pipelineRobustnessFeatures.pipelineRobustness;
+         if (pipelineRobustness) {
+             pipelineRobustnessFeatures.pNext = createDeviceChain;
+@@ -5131,6 +5375,12 @@
+             fprintf(stderr, "vkCreateDevice failed with error code 0x%X.\n", res);
+             return;
+         }
++#   if defined(__ANDROID__)
++        if (faultSupported) {
++            AndroidFaultDevice = vk;
++            AndroidFaultInfo = reinterpret_cast<PFN_vkGetDeviceFaultInfoEXT>(vkGetDeviceProcAddr(vk, "vkGetDeviceFaultInfoEXT"));
++        }
++#   endif
+ 
+         for (uint32_t i = 0; i < queueFamilyCount; i++) {
+             for (uint32_t j = 0; j < queueFamilies[i].queues.size(); j++) {
+@@ -5874,6 +6124,22 @@
+ 
+         volkLoadInstance(instance);
+ 
++#   if defined(__ANDROID__)
++        // Dragon Fury (renut/0208): only the address binding reports (VK_EXT_device_address_binding_report, enabled
++        // with the device when this messenger exists).
++        if ((supportedOptionalExtensions.find(VK_EXT_DEBUG_UTILS_EXTENSION_NAME) != supportedOptionalExtensions.end()) && (vkCreateDebugUtilsMessengerEXT != nullptr)) {
++            VkDebugUtilsMessengerCreateInfoEXT messengerInfo = {};
++            messengerInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
++            messengerInfo.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT |
++                VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
++            messengerInfo.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_DEVICE_ADDRESS_BINDING_BIT_EXT;
++            messengerInfo.pfnUserCallback = AndroidMessengerCallback;
++            if (vkCreateDebugUtilsMessengerEXT(instance, &messengerInfo, nullptr, &AndroidMessenger) != VK_SUCCESS) {
++                AndroidMessenger = VK_NULL_HANDLE;
++            }
++        }
++#   endif
++
+ #   if defined(__SWITCH__) && !defined(VULKAN_OBJECT_NAMES_ENABLED)
+         if ((supportedOptionalExtensions.find(VK_EXT_DEBUG_UTILS_EXTENSION_NAME) != supportedOptionalExtensions.end()) && (vkCreateDebugUtilsMessengerEXT != nullptr)) {
+             VkDebugUtilsMessengerCreateInfoEXT messengerInfo = {};

@@ -1,0 +1,268 @@
+Dragon Burst renut/0133 (ported from DragonFury renut/0212): dynamic bindless texture descriptor count
+(1024-8192) and D24_UNORM_S8_UINT fallback when a Vulkan driver lacks D32_SFLOAT_S8_UINT, so mid-range Mali
+and Adreno drivers with lower update-after-bind limits or D24S8-only depth can run Renut.
+
+--- a/app/src/renut_engine/gpu/backend/video.h
++++ b/app/src/renut_engine/gpu/backend/video.h
+@@ -27,9 +27,15 @@
+ 
+ constexpr uint32_t kFramesInFlight = 2;
+ constexpr uint32_t kTextureDescriptorCount = 8192;
++constexpr uint32_t kMinTextureDescriptorCount = 1024;
+ constexpr uint32_t kSamplerDescriptorCount = 256;
+ constexpr uint32_t kInvalidDescriptor = UINT32_MAX;
+ 
++// Dragon Burst (renut/0133): actual bindless table size, clamped to the device's
++// update-after-bind sampled image limits (between kMinTextureDescriptorCount and kTextureDescriptorCount).
++uint32_t TextureDescriptorCount();
++void SetTextureDescriptorCount(uint32_t count);
++
+ // Fixed bindless slots. The table is shared by the 2D, 3D and cube arrays the
+ // recompiled shaders declare, so each dimension has its own null texture.
+ constexpr uint32_t kNullTextureSlot = 0;        // 2D, transparent black; retired slots point here
+--- a/app/src/renut_engine/gpu/backend/video.cpp
++++ b/app/src/renut_engine/gpu/backend/video.cpp
+@@ -105,6 +105,20 @@
+ 
+ namespace renut::gpu {
+ 
++static std::atomic<uint32_t> g_texture_descriptor_count{kTextureDescriptorCount};
++
++uint32_t TextureDescriptorCount() {
++  return g_texture_descriptor_count.load(std::memory_order_relaxed);
++}
++
++void SetTextureDescriptorCount(uint32_t count) {
++  if (count < kMinTextureDescriptorCount)
++    count = kMinTextureDescriptorCount;
++  if (count > kTextureDescriptorCount)
++    count = kTextureDescriptorCount;
++  g_texture_descriptor_count.store(count, std::memory_order_relaxed);
++}
++
+ // banjo-nx (2026-10-19, CPU proposal 5): State() is inline (video.h): a load of this pointer, set by the first call.
+ VideoState *g_state = nullptr;
+ 
+@@ -117,7 +131,7 @@
+ void SetSamplerSlot(VideoState &s, uint32_t slot, const plume::RenderSampler *sampler) {
+   s.sampler_set->setSampler(slot, sampler);
+   if (s.draw_set)
+-    s.draw_set->setSampler(kTextureDescriptorCount + slot, sampler);
++    s.draw_set->setSampler(TextureDescriptorCount() + slot, sampler);
+ }
+ 
+ namespace {
+@@ -131,10 +145,11 @@
+ #endif
+ 
+ bool BuildUtilityLayout(VideoState &s) {
++  const uint32_t tex_count = TextureDescriptorCount();
+   plume::RenderDescriptorSetBuilder textures;
+   textures.begin();
+-  textures.addTexture(0, kTextureDescriptorCount);
+-  textures.end(true, kTextureDescriptorCount);
++  textures.addTexture(0, tex_count);
++  textures.end(true, tex_count);
+ 
+   plume::RenderDescriptorSetBuilder samplers;
+   samplers.begin();
+@@ -158,7 +173,7 @@
+       return false;
+     }
+   }
+-  s.texture_slot_used.assign(kTextureDescriptorCount, false);
++  s.texture_slot_used.assign(tex_count, false);
+   s.sampler_slot_used.assign(kSamplerDescriptorCount, false);
+   s.texture_slot_used[kNullTextureSlot] = true;
+   s.sampler_slot_used[kLinearClampSamplerSlot] = true;
+@@ -230,7 +245,8 @@
+     return false;
+   // Every slot starts pointing at the 2D one, so a stale index still reads a
+   // live (zero) descriptor. Contents are uploaded on the first command list.
+-  for (uint32_t i = 0; i < kTextureDescriptorCount; ++i) {
++  const uint32_t tex_count = TextureDescriptorCount();
++  for (uint32_t i = 0; i < tex_count; ++i) {
+     s.texture_set->setTexture(i, s.null_texture.get(), plume::RenderTextureLayout::SHADER_READ,
+                               s.null_texture_view.get());
+   }
+@@ -483,10 +499,11 @@
+ // Optional: without it, render targets the game reads back on the CPU (photo
+ // mode's photos, guest/photo_capture.cpp) are not read back.
+ void BuildTargetReadbackPipeline(VideoState &s) {
++  const uint32_t tex_count = TextureDescriptorCount();
+   plume::RenderDescriptorSetBuilder textures;  // the bindless table, as BuildUtilityLayout's
+   textures.begin();
+-  textures.addTexture(0, kTextureDescriptorCount);
+-  textures.end(true, kTextureDescriptorCount);
++  textures.addTexture(0, tex_count);
++  textures.end(true, tex_count);
+ 
+   plume::RenderPipelineLayoutBuilder layout;
+   layout.begin(false, false);
+@@ -589,8 +606,9 @@
+   s.exported_streams_used[slot] = 0;
+   s.gpu_fetch_data_used[slot] = 0;
+   s.memexport_scratch_used[slot] = 0;
++  const uint32_t tex_count = TextureDescriptorCount();
+   for (uint32_t index : s.retired_texture_slots[slot]) {
+-    if (index >= kFirstDynamicTextureSlot && index < kTextureDescriptorCount) {
++    if (index >= kFirstDynamicTextureSlot && index < tex_count) {
+       // banjo-nx: banjo_renut_diag_poison_slots points it at magenta instead.
+       const bool poison = s.poison_texture != nullptr;
+       s.texture_set->setTexture(index, poison ? s.poison_texture.get() : s.null_texture.get(),
+@@ -1329,20 +1347,21 @@
+ 
+ uint32_t Video::AllocateTextureSlotLocked() {
+   auto &s = State();
+-  for (uint32_t i = kFirstDynamicTextureSlot; i < kTextureDescriptorCount; ++i) {
++  const uint32_t tex_count = TextureDescriptorCount();
++  for (uint32_t i = kFirstDynamicTextureSlot; i < tex_count; ++i) {
+     if (!s.texture_slot_used[i]) {
+       s.texture_slot_used[i] = true;
+       ++s.texture_slots_in_use;
+       return i;
+     }
+   }
+-  RGPU_ERROR("Bindless texture table full ({} slots)", kTextureDescriptorCount);
++  RGPU_ERROR("Bindless texture table full ({} slots)", tex_count);
+   return kInvalidDescriptor;
+ }
+ 
+ void Video::SetTextureSlotLocked(uint32_t slot, plume::RenderTexture *texture,
+                                  plume::RenderTextureView *view) {
+-  if (slot >= kTextureDescriptorCount)
++  if (slot >= TextureDescriptorCount())
+     return;
+   State().texture_set->setTexture(slot, texture, plume::RenderTextureLayout::SHADER_READ, view);
+   if (State().draw_set)  // Dragon Burst: DrawSetsMerged
+@@ -1355,7 +1374,7 @@
+ 
+ void Video::FreeTextureSlotLocked(uint32_t slot) {
+   auto &s = State();
+-  if (slot >= kFirstDynamicTextureSlot && slot < kTextureDescriptorCount)
++  if (slot >= kFirstDynamicTextureSlot && slot < TextureDescriptorCount())
+     s.retired_texture_slots[s.frame].push_back(slot);
+ }
+ 
+--- a/app/src/renut_engine/gpu/backend/present.cpp
++++ b/app/src/renut_engine/gpu/backend/present.cpp
+@@ -735,10 +735,11 @@
+   FrameInterp &f = g_interp;
+   if (f.built || f.failed)
+     return f.built;
++  const uint32_t tex_count = TextureDescriptorCount();
+   plume::RenderDescriptorSetBuilder textures;  // the bindless tables, as BuildUtilityLayout's
+   textures.begin();
+-  textures.addTexture(0, kTextureDescriptorCount);
+-  textures.end(true, kTextureDescriptorCount);
++  textures.addTexture(0, tex_count);
++  textures.end(true, tex_count);
+   plume::RenderDescriptorSetBuilder samplers;
+   samplers.begin();
+   samplers.addSampler(0, kSamplerDescriptorCount);
+--- a/app/src/renut_engine/gpu/render/pipeline.cpp
++++ b/app/src/renut_engine/gpu/render/pipeline.cpp
+@@ -1140,16 +1140,17 @@
+ 
+ void DrawSetBuilder(plume::RenderDescriptorSetBuilder &merged) {
+   merged.begin();
+-  merged.addTexture(0, kTextureDescriptorCount);
++  merged.addTexture(0, TextureDescriptorCount());
+   merged.addSampler(1, kSamplerDescriptorCount);
+   merged.end(true, kSamplerDescriptorCount);
+ }
+ 
+ bool BuildDrawLayout(VideoState &s) {
++  const uint32_t tex_count = TextureDescriptorCount();
+   plume::RenderDescriptorSetBuilder textures;
+   textures.begin();
+-  textures.addTexture(0, kTextureDescriptorCount);
+-  textures.end(true, kTextureDescriptorCount);
++  textures.addTexture(0, tex_count);
++  textures.end(true, tex_count);
+ 
+   plume::RenderDescriptorSetBuilder samplers;
+   samplers.begin();
+--- a/app/src/renut_engine/gpu/render/textures.cpp
++++ b/app/src/renut_engine/gpu/render/textures.cpp
+@@ -120,7 +120,7 @@
+ constexpr uint64_t kEvictCheckFrames = 120;
+ constexpr uint64_t kEvictIdleFrames = 600;
+ constexpr uint64_t kEvictIdleGpuFrames = 3600;
+-constexpr uint32_t kEvictPressureSlots = kTextureDescriptorCount * 3 / 4;
++inline uint32_t EvictPressureSlots() { return TextureDescriptorCount() * 3 / 4; }
+ constexpr double kEvictMemoryShare = 0.85;
+ 
+ // Linear textures (see BindTextureLocked): how often a lock-driven texture
+@@ -1039,7 +1039,7 @@
+ // table filling up or video memory near its budget, the host textures idle
+ // for a while go.
+ void EvictIdleTexturesLocked() {
+-  const bool slots = Video::TextureSlotsInUseLocked() >= kEvictPressureSlots;
++  const bool slots = Video::TextureSlotsInUseLocked() >= EvictPressureSlots();
+   GpuMemoryUsage memory;
+   if (!slots) {
+     memory = QueryGpuMemory(State().device.get());
+@@ -1062,7 +1062,7 @@
+   if (slots) {
+     RGPU_WARN("Textures: bindless table nearly full; {} idle host textures released ({} of {} "
+               "slots in use)",
+-              idle.size(), Video::TextureSlotsInUseLocked(), kTextureDescriptorCount);
++              idle.size(), Video::TextureSlotsInUseLocked(), TextureDescriptorCount());
+   } else if (!idle.empty()) {
+     RGPU_WARN("Textures: video memory near its budget ({} of {} MB); {} idle host textures "
+               "released",
+@@ -1082,7 +1082,7 @@
+ constexpr uint64_t kColdFrames = 120;
+ 
+ void EvictColdTexturesLocked(uint64_t reserve) {
+-  const bool slots = Video::TextureSlotsInUseLocked() >= kEvictPressureSlots;
++  const bool slots = Video::TextureSlotsInUseLocked() >= EvictPressureSlots();
+   uint64_t left = 0, used = 0, budget = 0;
+   if (!slots) {
+     const GpuMemoryUsage memory = QueryGpuMemory(State().device.get());
+@@ -1115,7 +1115,7 @@
+     if (slots) {
+       RGPU_WARN("Textures: bindless table three quarters full (banjo_renut_memory_policy); {} cold host textures "
+                 "released ({} of {} slots in use)",
+-                cold.size(), Video::TextureSlotsInUseLocked(), kTextureDescriptorCount);
++                cold.size(), Video::TextureSlotsInUseLocked(), TextureDescriptorCount());
+     } else {
+       RGPU_WARN("Textures: {} MB of the GPU memory budget left ({} of {} MB used), under the {} MB reserve "
+                 "(banjo_renut_memory_policy); {} cold host textures released",
+--- a/app/src/renut_engine/gpu/render/format.h
++++ b/app/src/renut_engine/gpu/render/format.h
+@@ -137,6 +137,8 @@
+ 
+ plume::RenderFormat ColorTargetFormat(GpuColorFormat format);
+ plume::RenderFormat DepthTargetFormat();
++// Dragon Burst (renut/0133): devices with D24_UNORM_S8_UINT but without D32_SFLOAT_S8_UINT fall back to D24S8.
++void SetForceDepth24Fallback(bool on);
+ // banjo-nx (2026-10-19, banjo_deko3d_depth24): the host format of a depth target of D3D format 'd3d_format': 24-bit
+ // unorm with stencil (4 bytes a pixel, the Xenos D24S8's own) for D24S8 on deko3d, else DepthTargetFormat().
+ plume::RenderFormat DepthTargetFormat(u32 d3d_format);
+--- a/app/src/renut_engine/gpu/render/format.cpp
++++ b/app/src/renut_engine/gpu/render/format.cpp
+@@ -18,6 +18,12 @@
+ 
+ namespace renut::gpu {
+ 
++static bool g_force_depth24_fallback = false;
++
++void SetForceDepth24Fallback(bool on) {
++  g_force_depth24_fallback = on;
++}
++
+ plume::RenderFormat ColorTargetFormat(GpuColorFormat format) {
+   switch (format) {
+   case GpuColorFormat::Fmt8_8_8_8:
+@@ -45,7 +51,9 @@
+ 
+ plume::RenderFormat DepthTargetFormat() {
+   // Both Xenos depth formats (24-bit unorm and 20e4 float) fit in 32-bit float
+-  // depth; plume offers no 24-bit depth format.
++  // depth; on devices lacking D32_SFLOAT_S8_UINT, fall back to D24_UNORM_S8_UINT.
++  if (g_force_depth24_fallback)
++    return plume::RenderFormat::D24_UNORM_S8_UINT;
+   return plume::RenderFormat::D32_FLOAT_S8_UINT;
+ }

@@ -1,0 +1,31 @@
+Dragon Fury renut/0207: every vertex fetch from memory (vfetchMemory, vfetchBound, vfetchMemoryClamped) stays inside
+the draw's fetch data. A negative index wrapped the 32-bit byte offset and the load went 4 GB past the upload ring: on
+the Poco X6 Pro (Mali-G615) at 1080p nothing is mapped there and the GPU was lost (VK_ERROR_DEVICE_LOST, device fault
+TRANSLATION_FAULT) at the end of most Budokai 3 fights. Fetches inside the copy read the same bytes as before.
+
+--- a/app/thirdparty/reblue-XenosRecomp/XenosRecomp/shader_common.h
++++ b/app/thirdparty/reblue-XenosRecomp/XenosRecomp/shader_common.h
+@@ -815,8 +815,23 @@
+ {
+     int index = int(roundIndex ? floor(indexValue + 0.5) : floor(indexValue));
+     uint address = (slot & ~0x3u) + uint(index * int(strideDwords) + offsetDwords) * 4u;
++#if defined(__spirv__) && defined(RENUT_RECOMP)
++    // Dragon Fury (renut/0207, 2026-11-13): every fetch (vfetchMemory, vfetchBound, vfetchMemoryClamped) stays inside
++    // the draw's fetch data. A negative index (the console reads the memory before the buffer) wrapped the 32-bit byte
++    // offset, and the load went 4 GB past the copy: on the Mali-G615 at 1080p the upload ring sits near the top of the
++    // driver's mapped addresses (0x5fe2800000), nothing is mapped 4 GB past it, and the GPU was lost (VK_EXT_device_fault:
++    // TRANSLATION_FAULT, read at 0x60e47e45c0) at the end of most Budokai 3 fights. At 720p the ring sits lower and the
++    // load read garbage silently. Only an address outside the copy moves (in range, the same bits as before), and a
++    // draw without a copy (size 0) is left as it was.
++    const uint renutFetchBytes = g_VertexFetchBytes;
++    if (renutFetchBytes != 0u && address >= renutFetchBytes)
++        address = max(renutFetchBytes, 16u) - 16u;
++    else if (clampAddress)
++        address = min(address, max(fetchBytes, 16u) - 16u);
++#else
+     if (clampAddress)
+         address = min(address, max(fetchBytes, 16u) - 16u);
++#endif
+     uint endian = slot & 0x3u;
+ 
+     uint4 w;
