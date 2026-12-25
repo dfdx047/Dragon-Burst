@@ -555,4 +555,7 @@
     <string name="renut_crash_close">Cerrar</string>
     <string name="renut_crash_use_xenia">Usar Xenia</string>
     <string name="renut_crash_keep">Seguir con el Renut</string>
+    <string name="renut_crash_turnip_failed">El driver Vulkan alternativo (Turnip) seleccionado no pudo cargarse en esta versión de Android y volvió al driver del sistema. Prueba otra versión de Turnip en Drivers.</string>
+    <string name="renut_crash_ask_unsupported">El driver activo no es compatible con Renut. ¿Usar el modo emulado (Xenia) por ahora? Puedes volver en Rendimiento > Renderizador.</string>
+    <string name="renut_crash_open_drivers">Abrir Drivers</string>
 </resources>

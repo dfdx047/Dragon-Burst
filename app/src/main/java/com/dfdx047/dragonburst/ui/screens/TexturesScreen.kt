@@ -20,7 +20,7 @@ import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Texture
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -258,7 +258,7 @@ private fun PackCard(
 private fun RuntimeLogCard(lines: List<RuntimeTextureLine>) {
     SectionCard(
         stringResource(R.string.textures_log_title),
-        Icons.Filled.ReceiptLong,
+        Icons.AutoMirrored.Filled.ReceiptLong,
         subtitle = stringResource(R.string.textures_log_subtitle),
     ) {
         if (lines.isEmpty()) {

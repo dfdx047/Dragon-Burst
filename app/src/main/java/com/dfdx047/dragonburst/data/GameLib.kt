@@ -38,7 +38,11 @@ object GameLib {
 
     /** O libgame.so desencriptado existe e e o deste APK. */
     fun ready(context: Context): Boolean = try {
-        file(context).length() == meta(context).size && stamp(context).readText() == meta(context).id
+        val f = file(context)
+        val ok = f.length() == meta(context).size && stamp(context).readText() == meta(context).id
+        // Android 14+ (API 34+ / targetSdk 35): arquivos carregados por System.load() precisam ser somente leitura.
+        if (ok && f.canWrite()) f.setReadOnly()
+        ok
     } catch (_: Exception) {
         false
     }
@@ -78,6 +82,10 @@ object GameLib {
         val part = File(out.parentFile, out.name + ".part")
         val started = System.currentTimeMillis()
         stamp(context).delete()
+        if (out.exists()) {
+            out.setWritable(true)
+            out.delete()
+        }
         try {
             context.assets.open(ASSET).use { raw ->
                 val input = DataInputStream(raw.buffered(1 shl 20))
@@ -106,7 +114,9 @@ object GameLib {
                     }
                 }
             }
+            part.setReadOnly()
             if (!part.renameTo(out)) throw ImportException(ImportException.Reason.IO, out.name)
+            out.setReadOnly()
             stamp(context).writeText(m.id)
         } catch (e: javax.crypto.AEADBadTagException) {
             throw ImportException(ImportException.Reason.UNSUPPORTED_VERSION, "libgame.zdat: ${e.message}")

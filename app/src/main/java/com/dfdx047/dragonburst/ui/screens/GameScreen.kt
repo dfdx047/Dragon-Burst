@@ -113,6 +113,21 @@ fun GameScreen(vm: LauncherViewModel) {
                 stringResource(R.string.settings_extra_characters_sub),
                 checked = c.extraCharacters,
             ) { on -> vm.updateConfig { it.copy(extraCharacters = on) } }
+            SettingSegmented(
+                title = stringResource(R.string.settings_offline_delay),
+                subtitle = stringResource(R.string.settings_offline_delay_sub),
+                options = listOf(
+                    "reduced" to stringResource(R.string.input_delay_reduced),
+                    "original" to stringResource(R.string.input_delay_original),
+                ),
+                selected = c.inputDelay,
+                onSelect = { v -> vm.updateConfig { it.copy(inputDelay = v) } },
+            )
+            SettingSwitch(
+                stringResource(R.string.settings_drama),
+                stringResource(R.string.settings_drama_sub),
+                checked = c.dramaPieces,
+            ) { on -> vm.updateConfig { it.copy(dramaPieces = on) } }
             SettingDropdown(
                 title = stringResource(R.string.settings_button_icons),
                 subtitle = stringResource(R.string.settings_button_icons_sub),

@@ -61,6 +61,7 @@ public final class TurnipSupport {
             {"SM8850", 840, "a8xx", Level.EXPERIMENTAL, GEN8, ""},
             {"SM8845", 829, "a8xx", Level.EXPERIMENTAL, GEN8, ""},
             {"SM8750", 830, "a8xx", Level.EXPERIMENTAL, GEN8, "sysmem"},
+            {"CQ8725", 830, "a8xx", Level.EXPERIMENTAL, GEN8, "sysmem"},
             {"SM8735", 825, "a8xx", Level.EXPERIMENTAL, GEN8, ""},
             {"SM7635", 810, "a8xx", Level.EXPERIMENTAL, GEN8, ""},
             {"SM6650", 810, "a8xx", Level.EXPERIMENTAL, GEN8, ""},
@@ -120,19 +121,23 @@ public final class TurnipSupport {
         if (model.startsWith("QCS") || model.startsWith("QCM")) {
             model = "SM" + model.substring(3);
         }
-        if (model.isEmpty()) {
-            String board = (Build.BOARD + " " + Build.HARDWARE).toLowerCase(Locale.ROOT);
-            for (String[] b : BOARDS) {
-                if (board.contains(b[0])) {
-                    model = b[1];
-                    break;
-                }
-            }
-        }
         for (Object[] row : TABLE) {
             if (model.startsWith((String) row[0])) {
                 return new Gpu(soc, (Integer) row[1], (String) row[2], (Level) row[3],
                         (String) row[4], (String) row[5]);
+            }
+        }
+        // Fallback pela placa/plataforma tambem quando o SOC_MODEL tem nome proprio (ex.: CQ8725S em "sun").
+        String board = (Build.BOARD + " " + Build.HARDWARE).toLowerCase(Locale.ROOT);
+        for (String[] b : BOARDS) {
+            if (board.contains(b[0])) {
+                String mapped = b[1];
+                for (Object[] row : TABLE) {
+                    if (mapped.startsWith((String) row[0])) {
+                        return new Gpu(soc, (Integer) row[1], (String) row[2], (Level) row[3],
+                                (String) row[4], (String) row[5]);
+                    }
+                }
             }
         }
         boolean qualcomm = DriverRepository.INSTANCE.isAdreno();

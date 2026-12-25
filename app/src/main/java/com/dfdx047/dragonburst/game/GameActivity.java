@@ -1,5 +1,6 @@
 package com.dfdx047.dragonburst.game;
 
+import android.annotation.SuppressLint;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.os.Bundle;
@@ -567,6 +568,7 @@ public class GameActivity extends SDLActivity {
      * abrir de novo ainda la estiver para o mesmo driver, este arranque usa o do sistema e o
      * launcher mostra o aviso ("driver_boot_failed"). Trocar ou reinstalar o driver limpa-o.
      */
+    @SuppressLint("ApplySharedPref")
     private boolean driverCrashedBefore(File appDir) {
         File[] drivers = new File(appDir, "driver").listFiles((dir, name) -> name.endsWith(".so"));
         @SuppressWarnings("deprecation")
@@ -617,6 +619,7 @@ public class GameActivity extends SDLActivity {
     /** TU_DEBUG que a tabela do TurnipSupport aplica sozinho (vazio = nenhum). */
     private String autoTuDebug = "";
 
+    @SuppressLint("ApplySharedPref")
     private void applyTurnipCompat(File appDir) {
         @SuppressWarnings("deprecation")
         SharedPreferences prefs = getSharedPreferences("dragonburst", MODE_MULTI_PROCESS);

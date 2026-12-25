@@ -138,7 +138,7 @@ fun LauncherApp(vm: LauncherViewModel) {
     if (vm.showGpuNotice) GpuNotice(vm, openTab = { tab = it })
     else if (vm.showScreenResNotice) ScreenResNotice(vm)
     if (vm.showGpuLost) GpuLostDialog(vm, openTab = { tab = it })
-    else if (vm.renutCrashes > 0) RenutCrashDialog(vm)
+    else if (vm.renutCrashes > 0) RenutCrashDialog(vm, openTab = { tab = it })
     if (vm.showUpdateDialog) UpdateDialog(vm)
 }
 
@@ -377,9 +377,13 @@ private fun ScreenResNotice(vm: LauncherViewModel) {
  * o jogador quer o Xenia por agora. Nunca troca sozinho.
  */
 @Composable
-private fun RenutCrashDialog(vm: LauncherViewModel) {
+private fun RenutCrashDialog(vm: LauncherViewModel, openTab: (LauncherTab) -> Unit) {
     val context = LocalContext.current
-    val ask = vm.renutCrashes >= 2
+    val reason = vm.renutCrashReason
+    val turnipFailed = "turnip-load-failed" in reason
+    val cleanReason = reason.replace("turnip-load-failed", "").trim()
+    val unsupported = reason.isNotEmpty()
+    val ask = vm.renutCrashes >= 2 || unsupported
     val issues = com.dfdx047.dragonburst.DragonBurstApp.GITHUB_URL + "/issues"
     AlertDialog(
         onDismissRequest = { vm.answerRenutCrash(false) },
@@ -388,11 +392,24 @@ private fun RenutCrashDialog(vm: LauncherViewModel) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(stringResource(R.string.renut_crash_text))
-                if (vm.renutCrashReason.isNotEmpty()) Text(stringResource(R.string.renut_crash_reason, vm.renutCrashReason))
+                if (turnipFailed) {
+                    Text(
+                        stringResource(R.string.renut_crash_turnip_failed),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (cleanReason.isNotEmpty()) Text(stringResource(R.string.renut_crash_reason, cleanReason))
                 androidx.compose.foundation.text.selection.SelectionContainer {
                     Text(issues, style = MaterialTheme.typography.bodySmall)
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (turnipFailed || (unsupported && vm.isAdreno)) {
+                        androidx.compose.material3.OutlinedButton(onClick = {
+                            vm.answerRenutCrash(false)
+                            openTab(LauncherTab.DRIVERS)
+                        }) { Text(stringResource(R.string.renut_crash_open_drivers)) }
+                    }
                     androidx.compose.material3.OutlinedButton(onClick = { vm.exportLogs(context) }, enabled = vm.busy == null) {
                         Text(stringResource(R.string.export_logs))
                     }
@@ -407,7 +424,8 @@ private fun RenutCrashDialog(vm: LauncherViewModel) {
                 }
                 if (ask) {
                     Text(
-                        stringResource(R.string.renut_crash_ask, vm.renutCrashes),
+                        if (unsupported && vm.renutCrashes < 2) stringResource(R.string.renut_crash_ask_unsupported)
+                        else stringResource(R.string.renut_crash_ask, vm.renutCrashes),
                         fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                     )
                 }
