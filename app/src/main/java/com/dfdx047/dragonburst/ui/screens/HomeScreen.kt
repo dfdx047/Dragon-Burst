@@ -39,6 +39,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.AddToHomeScreen
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ScreenRotation
@@ -48,6 +49,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -79,7 +81,7 @@ import com.dfdx047.dragonburst.ui.components.color
 import com.dfdx047.dragonburst.ui.theme.DfColors
 
 @Composable
-fun HomeScreen(vm: LauncherViewModel, goTo: (LauncherTab) -> Unit) {
+fun HomeScreen(vm: LauncherViewModel, goTo: (LauncherTab) -> Unit, openAchievements: () -> Unit) {
     val context = LocalContext.current
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri != null) vm.importGame(uri)
@@ -153,6 +155,33 @@ fun HomeScreen(vm: LauncherViewModel, goTo: (LauncherTab) -> Unit) {
                     Icon(Icons.Filled.PlayArrow, null)
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.play), style = MaterialTheme.typography.titleMedium)
+                }
+            }
+        }
+
+        val ach = vm.achievements
+        if (ach.gameInstalled && ach.totalCount > 0) {
+            SectionCard(
+                title = stringResource(R.string.ach_title),
+                icon = Icons.Filled.EmojiEvents,
+                subtitle = stringResource(
+                    R.string.ach_progress_line,
+                    ach.unlockedCount,
+                    ach.totalCount,
+                    ach.percent,
+                    ach.unlockedGamerscore,
+                    ach.totalGamerscore,
+                ),
+            ) {
+                LinearProgressIndicator(
+                    progress = { ach.progress },
+                    modifier = Modifier.fillMaxWidth().height(7.dp),
+                    color = DfColors.Gold,
+                )
+                OutlinedButton(onClick = openAchievements, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.EmojiEvents, null, tint = DfColors.Gold)
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.ach_view_all))
                 }
             }
         }

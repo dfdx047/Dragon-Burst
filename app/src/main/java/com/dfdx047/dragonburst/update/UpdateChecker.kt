@@ -20,18 +20,52 @@ data class UpdateInfo(
     val apkUrl: String?,
     val apkSize: Long,
 ) {
-    /** language = codigo ISO do idioma do app ("pt", "es", "en"...); cai para o ingles. */
-    fun changelog(language: String) = when (language) {
-        "pt" -> changelogPt.ifBlank { changelogEn }
-        "es" -> changelogEs.ifBlank { changelogEn }
-        else -> changelogEn.ifBlank { changelogPt }
+    /** language = codigo ISO do idioma ("pt", "en", "es"...); fallback padrao para ingles. */
+    fun changelog(language: String): String = when (language.lowercase()) {
+        "pt" -> changelogPt.ifBlank { changelogEn.ifBlank { changelogEs } }
+        "es" -> changelogEs.ifBlank { changelogEn.ifBlank { changelogPt } }
+        else -> changelogEn.ifBlank { changelogPt.ifBlank { changelogEs } }
+    }
+
+    fun toJson(): String = JSONObject()
+        .put("version", version)
+        .put("title", title)
+        .put("pt", changelogPt)
+        .put("en", changelogEn)
+        .put("es", changelogEs)
+        .put("pageUrl", pageUrl)
+        .put("apkUrl", apkUrl ?: JSONObject.NULL)
+        .put("apkSize", apkSize)
+        .toString()
+
+    companion object {
+        fun fromJson(text: String?): UpdateInfo? {
+            if (text.isNullOrBlank()) return null
+            return try {
+                val j = JSONObject(text)
+                val ver = j.optString("version")
+                if (ver.isBlank()) return null
+                UpdateInfo(
+                    version = ver,
+                    title = j.optString("title", ver),
+                    changelogPt = j.optString("pt", ""),
+                    changelogEn = j.optString("en", ""),
+                    changelogEs = j.optString("es", ""),
+                    pageUrl = j.optString("pageUrl", ""),
+                    apkUrl = if (j.isNull("apkUrl")) null else j.optString("apkUrl").ifBlank { null },
+                    apkSize = j.optLong("apkSize", 0L),
+                )
+            } catch (_: Exception) {
+                null
+            }
+        }
     }
 }
 
 /**
  * Verifica a ultima release do repositorio no GitHub. O texto da release pode
- * trazer o changelog nos dois idiomas, em secoes "## PT", "## EN" e "## ES" (ou
- * "## Português" / "## English"); sem secoes, o mesmo texto serve aos dois.
+ * trazer o changelog nos tres idiomas, em secoes "## PT", "## EN" e "## ES" (ou
+ * "## Português" / "## English" / "## Español"); sem secoes, o mesmo texto serve aos tres.
  */
 object UpdateChecker {
     private const val LATEST =
@@ -40,10 +74,12 @@ object UpdateChecker {
     fun currentVersion(): String = BuildConfig.VERSION_NAME
 
     /** null = ja esta na ultima versao. Lanca excecao se nao der para verificar. */
-    fun check(): UpdateInfo? {
-        val r = JSONObject(Http.getText(LATEST))
+    fun check(): UpdateInfo? = parseReleaseJson(Http.getText(LATEST), currentVersion())
+
+    fun parseReleaseJson(rawJson: String, localVersion: String = currentVersion()): UpdateInfo? {
+        val r = JSONObject(rawJson)
         val tag = r.optString("tag_name").removePrefix("v").removePrefix("V")
-        if (tag.isBlank() || !isNewer(tag, currentVersion())) return null
+        if (tag.isBlank() || !isNewer(tag, localVersion)) return null
         val body = r.optString("body")
         val (pt, en, es) = splitChangelog(body)
         val assets = r.optJSONArray("assets")

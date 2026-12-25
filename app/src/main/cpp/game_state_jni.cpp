@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <mutex>
 #include <string>
 
@@ -32,6 +33,8 @@
 #include <rex/memory.h>
 #include <rex/memory/utils.h>
 #include <rex/perf/frame_rate.h>
+#include <rex/system/achievement_manager.h>
+#include <rex/system/kernel_state.h>
 #include <rex/ui/ui_watchdog.h>
 #include <rex/runtime.h>
 #include <rex/ui/overlay/quick_menu.h>
@@ -386,4 +389,156 @@ Java_com_dfdx047_dragonburst_game_NativeGameState_nativeSetDisplayHz(JNIEnv*, jc
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_dfdx047_dragonburst_game_NativeGameState_nativePresentInfo(JNIEnv* env, jclass) {
   return env->NewStringUTF(rex::perf::GetPresentInfo().c_str());
+}
+
+// ---------------------------------------------------------------------------
+// Conquistas (Xbox 360 -> Android): conecta o AchievementManager do ReXGlue
+// a camada Android para exibir o pop-up animado + som ao desbloquear e manter
+// a lista do menu lateral in-game atualizada em tempo real.
+// ---------------------------------------------------------------------------
+namespace {
+
+struct AndroidAchievementToast {
+  uint32_t id = 0;
+  std::string label;
+  std::string description;
+  uint32_t image_id = 0;
+  uint32_t gamerscore = 0;
+  uint64_t filetime = 0;
+  uint32_t unlocked_count = 0;
+  uint32_t total_count = 0;
+  bool is_platinum = false;
+};
+
+std::mutex g_ach_mu;
+std::deque<AndroidAchievementToast> g_ach_queue;
+rex::system::AchievementListenerHandle g_ach_listener = 0;
+bool g_ach_platinum_queued = false;
+
+std::string JsonEscape(const std::string& in) {
+  std::string out;
+  out.reserve(in.size() + 8);
+  for (unsigned char c : in) {
+    switch (c) {
+      case '\"': out += "\\\""; break;
+      case '\\': out += "\\\\"; break;
+      case '\r': break;
+      case '\n': out += ' '; break;
+      case '\t': out += ' '; break;
+      default:
+        if (c >= 0x20) out += char(c);
+        break;
+    }
+  }
+  return out;
+}
+
+void EnsureAchievementHookRegistered() {
+  auto* rt = rex::Runtime::instance();
+  auto* ks = rt ? rt->kernel_state() : nullptr;
+  if (!ks) return;
+  auto& mgr = ks->achievements();
+  std::lock_guard<std::mutex> lock(g_ach_mu);
+  if (g_ach_listener != 0) return;
+  g_ach_listener = mgr.RegisterNotificationCallback([](const rex::system::AchievementEvent& ev) {
+    auto* r = rex::Runtime::instance();
+    auto* k = r ? r->kernel_state() : nullptr;
+    uint32_t total = 0;
+    uint32_t unlocked = 0;
+    uint32_t total_gs = 0;
+    if (k) {
+      const auto all = k->achievements().ListAchievements();
+      total = static_cast<uint32_t>(all.size());
+      for (const auto& a : all) {
+        total_gs += a.gamerscore;
+        if (k->achievements().IsUnlocked(a.id)) ++unlocked;
+      }
+    }
+    AndroidAchievementToast toast;
+    toast.id = ev.achievement.id;
+    toast.label = ev.achievement.label;
+    toast.description = ev.achievement.description;
+    toast.image_id = ev.achievement.image_id;
+    toast.gamerscore = ev.achievement.gamerscore;
+    toast.filetime = ev.unlocked_at_filetime;
+    toast.unlocked_count = unlocked;
+    toast.total_count = total;
+    toast.is_platinum = false;
+
+    std::lock_guard<std::mutex> qlock(g_ach_mu);
+    g_ach_queue.push_back(std::move(toast));
+    if (total > 0 && unlocked >= total && !g_ach_platinum_queued) {
+      g_ach_platinum_queued = true;
+      AndroidAchievementToast plat;
+      plat.id = 0;
+      plat.label = "Platinum";
+      plat.description = "";
+      plat.image_id = 0;
+      plat.gamerscore = total_gs;
+      plat.filetime = ev.unlocked_at_filetime;
+      plat.unlocked_count = unlocked;
+      plat.total_count = total;
+      plat.is_platinum = true;
+      g_ach_queue.push_back(std::move(plat));
+    }
+    REXLOG_INFO("dbz3: conquista para Android toast: id={} \"{}\" ({}G, {}/{})",
+                ev.achievement.id, ev.achievement.label, ev.achievement.gamerscore, unlocked, total);
+  });
+  REXLOG_INFO("dbz3: hook de conquistas Android registrado");
+}
+
+}  // namespace
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dfdx047_dragonburst_game_NativeGameState_nativePollAchievementToast(JNIEnv* env, jclass) {
+  EnsureAchievementHookRegistered();
+  AndroidAchievementToast item;
+  {
+    std::lock_guard<std::mutex> lock(g_ach_mu);
+    if (g_ach_queue.empty()) return nullptr;
+    item = std::move(g_ach_queue.front());
+    g_ach_queue.pop_front();
+  }
+  char head[256];
+  snprintf(head, sizeof(head),
+           "{\"id\":%u,\"imageId\":%u,\"gamerscore\":%u,\"filetime\":%llu,\"unlockedCount\":%u,\"totalCount\":%u,\"platinum\":%s,",
+           item.id, item.image_id, item.gamerscore,
+           static_cast<unsigned long long>(item.filetime),
+           item.unlocked_count, item.total_count,
+           item.is_platinum ? "true" : "false");
+  std::string json = head;
+  json += "\"label\":\"" + JsonEscape(item.label) + "\",";
+  json += "\"description\":\"" + JsonEscape(item.description) + "\"}";
+  return env->NewStringUTF(json.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dfdx047_dragonburst_game_NativeGameState_nativeAchievementsSnapshot(JNIEnv* env, jclass) {
+  EnsureAchievementHookRegistered();
+  auto* rt = rex::Runtime::instance();
+  auto* ks = rt ? rt->kernel_state() : nullptr;
+  if (!ks) return nullptr;
+  const auto& mgr = ks->achievements();
+  const auto list = mgr.ListAchievements();
+  if (list.empty()) return nullptr;
+
+  std::string json = "[";
+  for (size_t i = 0; i < list.size(); ++i) {
+    const auto& a = list[i];
+    const bool unlocked = mgr.IsUnlocked(a.id);
+    const uint64_t ft = unlocked ? mgr.GetUnlockTime(a.id) : 0;
+    if (i > 0) json += ',';
+    char buf[256];
+    snprintf(buf, sizeof(buf),
+             "{\"id\":%u,\"imageId\":%u,\"gamerscore\":%u,\"flags\":%u,\"unlocked\":%s,\"filetime\":%llu,",
+             a.id, a.image_id, a.gamerscore, a.flags,
+             unlocked ? "true" : "false",
+             static_cast<unsigned long long>(ft));
+    json += buf;
+    json += "\"label\":\"" + JsonEscape(a.label) + "\",";
+    json += "\"description\":\"" + JsonEscape(a.description) + "\",";
+    json += "\"unachieved\":\"" + JsonEscape(a.unachieved_description) + "\"}";
+  }
+  json += "]";
+  return env->NewStringUTF(json.c_str());
 }

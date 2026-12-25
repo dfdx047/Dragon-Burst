@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 
 package com.dfdx047.dragonburst.ui
 
@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -30,8 +32,11 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -75,7 +80,9 @@ import com.dfdx047.dragonburst.ui.screens.MoreSection
 import com.dfdx047.dragonburst.ui.screens.PerformanceScreen
 import com.dfdx047.dragonburst.ui.theme.DfColors
 import com.dfdx047.dragonburst.ui.theme.LogoStyle
+import com.dfdx047.dragonburst.ui.components.formatBytes
 import com.dfdx047.dragonburst.ui.components.gradientText
+import kotlin.math.roundToInt
 
 enum class LauncherTab(@StringRes val title: Int, val icon: ImageVector) {
     HOME(R.string.tab_home, Icons.Filled.Home),
@@ -123,7 +130,17 @@ fun LauncherApp(vm: LauncherViewModel) {
                 if (!wide) Header()
                 BusyBar(vm.busy)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    TabContent(tab, moreSection, vm, onSelectMore = { moreSection = it }, goTo = ::selectTab)
+                    TabContent(
+                        tab = tab,
+                        moreSection = moreSection,
+                        vm = vm,
+                        onSelectMore = { moreSection = it },
+                        goTo = ::selectTab,
+                        openAchievements = {
+                            moreSection = MoreSection.ACHIEVEMENTS
+                            tab = LauncherTab.MORE
+                        },
+                    )
                 }
                 BottomTabs(tab, wide = wide, onSelect = ::selectTab)
             }
@@ -279,10 +296,11 @@ private fun TabContent(
     vm: LauncherViewModel,
     onSelectMore: (MoreSection?) -> Unit,
     goTo: (LauncherTab) -> Unit,
+    openAchievements: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize()) {
         when (tab) {
-            LauncherTab.HOME -> HomeScreen(vm, goTo)
+            LauncherTab.HOME -> HomeScreen(vm, goTo, openAchievements)
             LauncherTab.PERFORMANCE -> PerformanceScreen(vm)
             LauncherTab.CONTROLS -> ControlsScreen(vm)
             LauncherTab.DRIVERS -> DriversScreen(vm)
@@ -475,43 +493,112 @@ private fun GpuLostDialog(vm: LauncherViewModel, openTab: (LauncherTab) -> Unit)
 private fun UpdateDialog(vm: LauncherViewModel) {
     val info = vm.updateInfo ?: return
     val context = LocalContext.current
-    val language = context.resources.configuration.locales[0].language
+    val initialLang = remember(info.version) {
+        when (context.resources.configuration.locales[0].language.lowercase()) {
+            "pt" -> "pt"
+            "es" -> "es"
+            else -> "en"
+        }
+    }
+    var selectedLang by remember(info.version) { androidx.compose.runtime.mutableStateOf(initialLang) }
+    val downloading = vm.updateDownloading
+
     AlertDialog(
-        onDismissRequest = { vm.showUpdateDialog = false },
+        onDismissRequest = { vm.dismissUpdateDialog() },
+        icon = { Icon(Icons.Filled.SystemUpdate, null, tint = DfColors.Gold) },
         title = { Text(stringResource(R.string.update_title, info.version)) },
         text = {
-            Column(
-                Modifier
-                    .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val sizePart = if (info.apkSize > 0) " · ${formatBytes(info.apkSize)}" else ""
                 Text(
-                    stringResource(R.string.update_current, com.dfdx047.dragonburst.BuildConfig.VERSION_NAME),
-                    style = MaterialTheme.typography.bodySmall,
+                    stringResource(
+                        R.string.update_version_transition,
+                        com.dfdx047.dragonburst.BuildConfig.VERSION_NAME,
+                        info.version,
+                    ) + sizePart,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
                 )
-                Text(stringResource(R.string.update_changelog), style = MaterialTheme.typography.titleSmall)
+                // Seletores rapidos de idioma (PT · EN · ES) para ler o changelog nos 3 idiomas.
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.update_changelog),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.align(Alignment.CenterVertically).padding(end = 6.dp),
+                    )
+                    listOf("pt" to "PT", "en" to "EN", "es" to "ES").forEach { (code, label) ->
+                        FilterChip(
+                            selected = selectedLang == code,
+                            onClick = { selectedLang = code },
+                            label = { Text(label, maxLines = 1, softWrap = false) },
+                        )
+                    }
+                }
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp),
                 ) {
                     Text(
-                        info.changelog(language).ifBlank { stringResource(R.string.update_no_changelog) },
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(12.dp),
+                        info.changelog(selectedLang).ifBlank { stringResource(R.string.update_no_changelog) },
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(12.dp),
+                    )
+                }
+                if (downloading) {
+                    val prog = vm.updateDownloadProgress
+                    val pctText = if (prog != null) "${(prog * 100).roundToInt()}%" else ""
+                    val bytesText = if (vm.updateTotalBytes > 0) {
+                        "${formatBytes(vm.updateDownloadedBytes)} / ${formatBytes(vm.updateTotalBytes)}"
+                    } else {
+                        formatBytes(vm.updateDownloadedBytes)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            stringResource(R.string.update_downloading_progress, bytesText, pctText),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        if (prog != null) {
+                            LinearProgressIndicator(progress = { prog }, modifier = Modifier.fillMaxWidth())
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+                vm.updateDownloadError?.let { err ->
+                    Text(
+                        stringResource(R.string.err_network, err),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
                     )
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { vm.downloadUpdate(context) }) {
-                Text(stringResource(if (info.apkUrl != null) R.string.update_install else R.string.update_open_page))
+            Button(
+                onClick = { vm.downloadUpdate(context) },
+                enabled = !downloading,
+            ) {
+                Text(stringResource(if (info.apkUrl != null) R.string.update_download_install else R.string.update_open_page))
             }
         },
         dismissButton = {
             Row {
-                TextButton(onClick = { vm.skipUpdate() }) { Text(stringResource(R.string.update_skip)) }
-                TextButton(onClick = { vm.showUpdateDialog = false }) { Text(stringResource(R.string.later)) }
+                TextButton(onClick = { vm.skipUpdate() }, enabled = !downloading) {
+                    Text(stringResource(R.string.update_skip))
+                }
+                TextButton(onClick = { vm.dismissUpdateDialog() }, enabled = !downloading) {
+                    Text(stringResource(R.string.later))
+                }
             }
         },
     )

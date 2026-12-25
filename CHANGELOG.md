@@ -11,10 +11,14 @@ updates) is in [docs/release/](docs/release/).
 
 ## PT
 
-Redesign completo da launcher (5 abas + ajuda ?), novo menu lateral in-game, ZeroFG v1.3.0, grade completa de resoluções (360p a 4K com 1080p e 900p), Ultrawide, otimizações genéricas de desempenho no Renut e correções críticas para Mali, saves Android (FUSE) e ARMv8.0.
+Redesign completo da launcher (5 abas + ajuda ?), novo menu lateral in-game, sistema completo de Conquistas (Xbox 360 → Android), ZeroFG v1.3.0, grade completa de resoluções (360p a 4K com 1080p e 900p), presets recalibrados, aba de Drivers reformulada (Turnip + PanVK + RADV com ativação automática), Auto-Updater com notificação Android e pop-up trilíngue, Ultrawide, otimizações genéricas no Renut e correções críticas para Mali, saves Android (FUSE) e ARMv8.0.
 
 Novidades
-- Nova launcher enxuta com 5 abas (Início, Desempenho, Controles, Drivers e Mais), adaptada a retrato e paisagem sem textos cortados. A aba Mais reúne Jogo, Mods, Texturas, Depuração, Configurações da Launcher e Sobre (com Auto-Updater e links da comunidade).
+- Sistema completo de Conquistas (Xbox 360 → Android): extração direta do XDBF de `default.xex` (50 conquistas, 1000 G e ícones PNG originais), tela dedicada na launcher (Início e Mais) com progresso geral, troféus e filtros, aba Conquistas em tempo real no menu lateral in-game e pop-up animado + efeito sonoro de troféu durante o gameplay ao desbloquear conquistas sem interromper os controles.
+- Predefinições gráficas atualizadas e remoção do "120 FPS (interpolado)": presets recalibrados (480p, 540p + ZeroFG ReallyZero, 720p, 1080p, 2K + ZeroFG Zero) com ajuda `?` por cartão; migração automática segura do modo legado 120 interpolado para 60 FPS + ZeroFG.
+- Aba Drivers reformulada (Turnip + PanVK + RADV + Auto-Aplicar): workarounds avançados de Turnip movidos para Mais → Depuração; adicionados repositórios comunitários de PanVK (Arm Mali) e RADV (Samsung Xclipse) com priorização automática por GPU; baixar ou importar um driver aplica e ativa automaticamente na hora.
+- Auto-Updater com notificação Android e pop-up imediato trilíngue: verificação periódica via WorkManager com notificação Android (`POST_NOTIFICATIONS`, sem spam) e pop-up imediato ao abrir a launcher com changelog nos 3 idiomas (`PT · EN · ES`, fallback EN) e barra de progresso em tempo real para baixar e atualizar.
+- Nova launcher enxuta com 5 abas (Início, Desempenho, Controles, Drivers e Mais), adaptada a retrato e paisagem sem textos cortados. A aba Mais reúne Conquistas, Jogo, Mods, Texturas, Depuração, Configurações da Launcher e Sobre (com Auto-Updater e links da comunidade).
 - Botão de ajuda (?) ao lado de cada opção com explicação detalhada sob demanda e legendas curtas de 1 linha.
 - Novo menu in-game lateral compacto e translúcido, navegável por toque e controle físico, permitindo ver o jogo ao vivo enquanto altera Ultrawide, resoluções, ZeroFG e efeitos.
 - ZeroFG v1.3.0 (Geração de Quadros por fluxo óptico em Vulkan 1.3): modos Desligado, ReallyZero (rápido para Mali e Adreno intermediários) e Zero (qualidade por camadas, com guarda de preempção Adreno 8xx/Turnip e correção sync_fd em Mali), dobrando 30 para 60 FPS ou 60 para 120 FPS em telas de 120 Hz.
@@ -41,10 +45,14 @@ Problemas conhecidos
 
 ## EN
 
-Modernized 5-tab launcher with ? help buttons, new compact lateral in-game menu, ZeroFG v1.3.0 frame generation, full 360p-4K resolution grid (fixing 1080p and adding 900p), Ultrawide naming, generic Renut performance optimizations, plus critical fixes for Arm Mali, Android FUSE saves and ARMv8.0.
+Modernized 5-tab launcher with ? help buttons, compact lateral in-game menu, complete Xbox 360 → Android Achievements system, ZeroFG v1.3.0 frame generation, full 360p-4K resolution grid, recalibrated presets, revamped Drivers tab (Turnip + PanVK + RADV with auto-apply), Auto-Updater with Android notifications and trilingual pop-up, Ultrawide naming, generic Renut performance optimizations, plus critical fixes for Arm Mali, Android FUSE saves and ARMv8.0.
 
 New
-- Streamlined 5-tab launcher (Home, Performance, Controls, Drivers, More) adapted to portrait and landscape with zero truncated text. The More hub organizes Game, Mods, Textures, Debug, Launcher Settings and About (with Auto-Updater and community links).
+- Complete Achievements system (Xbox 360 → Android): direct XDBF extraction from `default.xex` (50 achievements, 1000 G and original PNG icons), dedicated launcher screen (Home and More) with overall progress bar, trophy tiers and filters, real-time Achievements tab in the compact lateral in-game menu, and animated in-game toast + trophy sound effect upon unlock without interrupting controls.
+- Updated graphics presets & removal of "120 FPS (interpolated)": presets recalibrated (480p, 540p + ZeroFG ReallyZero, 720p, 1080p, 2K + ZeroFG Zero) with per-preset `?` tooltips; legacy 120 FPS interpolated mode removed with safe automatic fallback to 60 FPS + ZeroFG.
+- Revamped Drivers tab (Turnip + PanVK + RADV + Auto-Apply): advanced Turnip workarounds moved to More → Debug; added PanVK (Arm Mali) and RADV (Samsung Xclipse) community repositories auto-prioritized by detected GPU; downloading or importing a driver now activates it automatically right away.
+- Auto-Updater with Android notifications & immediate trilingual pop-up: periodic WorkManager background checks with Android system notifications (`POST_NOTIFICATIONS`, deduplicated) and an immediate launcher pop-up with trilingual changelogs (`PT · EN · ES`, EN fallback) and live download progress bar.
+- Streamlined 5-tab launcher (Home, Performance, Controls, Drivers, More) adapted to portrait and landscape with zero truncated text. The More hub organizes Achievements, Game, Mods, Textures, Debug, Launcher Settings and About (with Auto-Updater and community links).
 - Discrete ? help button beside settings for on-demand detailed explanations while keeping 1-line clean summaries.
 - New compact translucent lateral in-game menu navigable by touch and controller, letting you see live gameplay while toggling Ultrawide, resolutions, ZeroFG and effects.
 - ZeroFG v1.3.0 optical-flow frame generation (Vulkan 1.3): Off, ReallyZero (fast mode tuned for Mali and mid-range Adreno) and Zero (layered quality mode with Adreno 8xx/Turnip preemption guard and Mali sync_fd fix), doubling 30 to 60 FPS or 60 to 120 FPS on 120 Hz screens.
@@ -71,10 +79,14 @@ Known issues
 
 ## ES
 
-Rediseño moderno del launcher (5 pestañas + ayuda ?), nuevo menú lateral compacto in-game, ZeroFG v1.3.0, cuadrícula completa de resoluciones (360p a 4K con 1080p y 900p), Ultrawide, optimizaciones genéricas de rendimiento en Renut y correcciones críticas para Mali, guardados en Android (FUSE) y ARMv8.0.
+Rediseño moderno del launcher (5 pestañas + ayuda ?), menú lateral compacto in-game, sistema completo de Logros (Xbox 360 → Android), ZeroFG v1.3.0, cuadrícula completa de resoluciones (360p a 4K con 1080p y 900p), preajustes recalibrados, pestaña Drivers renovada (Turnip + PanVK + RADV con activación automática), Auto-Updater con notificaciones Android y ventana trilingüe, Ultrawide, optimizaciones genéricas de rendimiento en Renut y correcciones críticas para Mali, guardados en Android (FUSE) y ARMv8.0.
 
 Novedades
-- Nuevo launcher limpio de 5 pestañas (Inicio, Rendimiento, Controles, Drivers y Más), adaptado a vertical y horizontal sin textos cortados. La pestaña Más agrupa Juego, Mods, Texturas, Depuración, Ajustes del Launcher y Acerca de (con Auto-Updater y enlaces de la comunidad).
+- Sistema completo de Logros (Xbox 360 → Android): lectura directa de XDBF desde `default.xex` (50 logros, 1000 G e iconos PNG originales), pantalla dedicada en el launcher (Inicio y Más) con barra de progreso, trofeos y filtros, pestaña Logros en vivo en el menú lateral in-game y notificación animada + sonido de trofeo durante el juego sin interrumpir los controles.
+- Preajustes gráficos actualizados y eliminación de "120 FPS (interpolado)": preajustes recalibrados (480p, 540p + ZeroFG ReallyZero, 720p, 1080p, 2K + ZeroFG Zero) con botón de ayuda `?` por tarjeta; migración automática segura del modo heredado 120 interpolado a 60 FPS + ZeroFG.
+- Pestaña Drivers renovada (Turnip + PanVK + RADV + Auto-Aplicar): workarounds avanzados de Turnip movidos a Más → Depuración; añadidos repositorios comunitarios de PanVK (Arm Mali) y RADV (Samsung Xclipse) priorizados automáticamente según la GPU; descargar o importar un driver lo activa automáticamente al instante.
+- Auto-Updater con notificaciones Android y ventana inmediata trilingüe: comprobación periódica mediante WorkManager con notificación Android (`POST_NOTIFICATIONS`, sin spam) y ventana inmediata al abrir el launcher con historial en los 3 idiomas (`PT · EN · ES`, respaldo EN) y barra de progreso en vivo para descargar e instalar.
+- Nuevo launcher limpio de 5 pestañas (Inicio, Rendimiento, Controles, Drivers y Más), adaptado a vertical y horizontal sin textos cortados. La pestaña Más agrupa Logros, Juego, Mods, Texturas, Depuración, Ajustes del Launcher y Acerca de (con Auto-Updater y enlaces de la comunidad).
 - Botón de ayuda (?) junto a cada opción para abrir la explicación detallada bajo demanda manteniendo resúmenes limpios de 1 línea.
 - Nuevo menú lateral compacto y translúcido en el juego, navegable por toque y mando físico, permitiendo ver el juego en vivo al cambiar Ultrawide, resoluciones, ZeroFG y efectos.
 - ZeroFG v1.3.0 (generación de fotogramas por flujo óptico en Vulkan 1.3): Apagado, ReallyZero (rápido para Mali y Adreno intermedios) y Zero (calidad por capas, con guarda de preempción Adreno 8xx/Turnip y corrección sync_fd en Mali), duplicando 30 a 60 FPS o 60 a 120 FPS en pantallas de 120 Hz.

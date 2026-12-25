@@ -22,10 +22,7 @@ data class GameConfig(
     val casSharpness: Double = 0.0,           // present_cas_additional_sharpness 0-1
     val fxaa: String = "none",                // swap_post_effect none|fxaa|fxaa_extreme
     val anisotropic: Int = -1,                // anisotropic_override -1 (jogo) ou 1-5 (1x-16x)
-    val frameRate: Int = 60,                  // frame_rate "30" (original), "60" ou "120"
-    // Com frameRate 120: o jogo a 60 e um quadro gerado entre cada dois (patch 0092,
-    // dbz3_frame_interpolation) em vez do jogo a 120. Ver FrameMode.
-    val frameInterpolation: Boolean = false,
+    val frameRate: Int = 60,                  // frame_rate "30" (original), "60" ou "120" (nativo)
     // ZeroFG v1.3.0 (renut/0136): geracao de quadros por fluxo optico (off | reallyzero | zero).
     val zeroFgMode: String = "off",
     val frameskip: Boolean = false,           // dbz3_frameskip: jogo a 60, desenha 1 em 2 (patch 0023)
@@ -144,14 +141,11 @@ data class GameConfig(
         "present_cas_additional_sharpness" to casSharpness.coerceIn(0.0, 1.0),
         "swap_post_effect" to fxaa,
         "anisotropic_override" to anisotropic.coerceIn(-1, 5),
-        // 120 interpolado: o jogo fica a 60 e o presenter mostra 120 (0092).
-        "frame_rate" to if (frameMode == FrameMode.FPS120_INTERP) "60" else frameRate.toString(),
-        "dbz3_frame_interpolation" to (frameMode == FrameMode.FPS120_INTERP),
+        // Taxa de quadros nativa (30, 60 ou 120); interpolacao legada sempre desligada (substituida pelo ZeroFG).
+        "frame_rate" to frameRate.toString(),
+        "dbz3_frame_interpolation" to false,
         // ZeroFG v1.3.0 (renut/0136): off, reallyzero (rapido) ou zero (qualidade por camadas).
         "swordman_zerofg_mode" to if (useRenut && zeroFgMode in ZEROFG_MODES) zeroFgMode else "off",
-        // Qualidade 2 (vetores dos blocos vizinhos, bordas melhores) nas GPUs das predefinicoes
-        // Alto/Ultra; 1 nas outras (~2-3 ms numa Adreno 650 a 720p).
-        "dbz3_frame_interpolation_quality" to interpolationQuality,
         // Com o jogo a 60, desenha so metade dos frames (GPUs fracas, patch 0023).
         "dbz3_frameskip" to if (frameskip && frameRate == 60) 1 else 0,
         "debug_overlay" to showFps,
@@ -245,15 +239,6 @@ data class GameConfig(
         val ZEROFG_ACTIVE = setOf("reallyzero", "zero")
         const val MAX_RESOLUTION_SCALE = 3
 
-        /** dbz3_frame_interpolation_quality para este aparelho (2 nas GPUs de Alto/Ultra). */
-        val interpolationQuality: Int by lazy {
-            try {
-                if (recommendedPreset() >= GraphicsPreset.HIGH) 2 else 1
-            } catch (e: Throwable) {
-                1
-            }
-        }
-
         fun load(file: File = AppPaths.userToml): GameConfig {
             val m = try {
                 TomlLite.read(file)
@@ -276,6 +261,13 @@ data class GameConfig(
             }
             val resChoice = str("swordman_resolution_choice", "")
             val renutH = int("sa2_render_height_handheld", 0)
+            val loadedRenderer = str("swordman_renderer_choice", d.renderer).let { if (it in RENDERERS) it else "auto" }
+            val rawFrameRate = int("frame_rate", d.frameRate)
+            // Migracao segura de usuarios com "120 FPS (interpolado)" salvo anteriormente:
+            // cai de forma limpa para 60 FPS + ZeroFG (no Renut) ou 60 FPS (no Xenia).
+            val legacyInterp = rawFrameRate in 31..99 && bool("dbz3_frame_interpolation", false)
+            val savedZeroFg = str("swordman_zerofg_mode", d.zeroFgMode).let { if (it in ZEROFG_MODES) it else "off" }
+            val migratedZeroFg = if (legacyInterp && savedZeroFg == "off" && loadedRenderer != "xenos") "reallyzero" else savedZeroFg
             return GameConfig(
                 resolution = InternalResolution.fromChoice(resChoice)
                     ?: InternalResolution.fromHeight(renutH)
@@ -290,19 +282,13 @@ data class GameConfig(
                 casSharpness = dbl("present_cas_additional_sharpness", d.casSharpness),
                 fxaa = str("swap_post_effect", d.fxaa).let { if (it in FXAA) it else "none" },
                 anisotropic = int("anisotropic_override", d.anisotropic),
-                // 30 (original), 60 ou 120 (telas de 120 Hz); 144/unlocked do PC caem para 120.
-                // O jogo a 60 com a interpolacao ligada e o modo "120 interpolado".
-                frameRate = int("frame_rate", d.frameRate).let {
-                    when {
-                        it in 1..30 -> 30
-                        it >= 100 -> 120
-                        bool("dbz3_frame_interpolation", false) -> 120
-                        else -> 60
-                    }
+                // 30 (original), 60 ou 120 nativo (telas de 120 Hz); 144/unlocked do PC caem para 120.
+                frameRate = when {
+                    rawFrameRate in 1..30 -> 30
+                    rawFrameRate >= 100 -> 120
+                    else -> 60
                 },
-                frameInterpolation = int("frame_rate", d.frameRate) in 31..99 &&
-                    bool("dbz3_frame_interpolation", false),
-                zeroFgMode = str("swordman_zerofg_mode", d.zeroFgMode).let { if (it in ZEROFG_MODES) it else "off" },
+                zeroFgMode = migratedZeroFg,
                 frameskip = int("dbz3_frameskip", 0) > 0,
                 showFps = bool("debug_overlay", d.showFps),
                 fpsDetail = str("debug_overlay_detail", d.fpsDetail).takeIf { it == "simple" } ?: "full",
@@ -364,41 +350,31 @@ data class GameConfig(
 }
 
 /**
- * Taxa de quadros (launcher e menu do jogo). Os dois 120 so aparecem com tela de 120 Hz
- * (DisplayRates): o GameActivity pede o modo de 120 Hz e o presenter apresenta a 120.
- *  - 120 nativo: o jogo a 120 (frame_rate = "120"). A logica do BL segue o tempo real (como no
- *    PC, que tem 120/144/sem limite), mas a GPU tem de fazer 120 quadros: experimental.
- *  - 120 interpolado: o jogo a 60 e um quadro gerado entre cada dois (patch 0092), +1 quadro
- *    de latencia (~8 ms).
+ * Taxa de quadros (launcher e menu do jogo). 120 FPS nativo so aparece com tela de 120 Hz
+ * (DisplayRates): o GameActivity pede o modo de 120 Hz. Para dobrar 30->60 ou 60->120 com
+ * menos peso de GPU, usa-se o ZeroFG v1.3.0.
  */
 enum class FrameMode(val fps: Int, val outputHz: Int) {
     FPS30(30, 60),
     FPS60(60, 60),
     FPS120_NATIVE(120, 120),
-    FPS120_INTERP(60, 120),
 }
 
 val GameConfig.frameMode: FrameMode
     get() = when {
         frameRate == 30 -> FrameMode.FPS30
-        frameRate >= 100 && frameInterpolation -> FrameMode.FPS120_INTERP
         frameRate >= 100 -> FrameMode.FPS120_NATIVE
         else -> FrameMode.FPS60
     }
 
 fun GameConfig.withFrameMode(m: FrameMode): GameConfig = copy(
-    frameRate = when (m) {
-        FrameMode.FPS30 -> 30
-        FrameMode.FPS60 -> 60
-        else -> 120
-    },
-    frameInterpolation = m == FrameMode.FPS120_INTERP,
+    frameRate = m.fps,
 )
 
-/** Cvars ao vivo do menu do jogo para um modo (frame_rate e a interpolacao). */
+/** Cvars ao vivo do menu do jogo para um modo (frame_rate; interpolacao legada sempre desligada). */
 fun FrameMode.cvars(): Map<String, String> = mapOf(
-    "frame_rate" to (if (this == FrameMode.FPS120_INTERP) 60 else fps).toString(),
-    "dbz3_frame_interpolation" to (this == FrameMode.FPS120_INTERP).toString(),
+    "frame_rate" to fps.toString(),
+    "dbz3_frame_interpolation" to "false",
 )
 
 /**
@@ -504,18 +480,25 @@ private data class PresetSpec(
     val glowBlur: Boolean,
     val motionBlur: Boolean,
     val softFilter: Boolean,
-    val fps30: Boolean,
+    val fps: Int,
+    val zeroFgMode: String,
     val presentEffect: String,
     val anisotropic: Int,
 )
 
 private fun GraphicsPreset.spec(): PresetSpec = when (this) {
-    GraphicsPreset.MINIMUM -> PresetSpec(InternalResolution.P480, false, false, false, false, true, "bilinear", -1)
-    GraphicsPreset.LIGHT -> PresetSpec(InternalResolution.P540, false, false, false, false, true, "fsr", -1)
-    GraphicsPreset.BALANCED -> PresetSpec(InternalResolution.P720, true, true, false, false, false, "bilinear", 3)
-    GraphicsPreset.HIGH -> PresetSpec(InternalResolution.P720, true, true, true, true, false, "fsr", 5)
+    // Recalibrados para a grade 360p-4K + ZeroFG v1.3.0 e otimizacoes genericas do Renut:
+    //  - Minimo: 480p @ 30 FPS nativos, sem efeitos (SD 665 / Adreno 610, Helio G99, Mali-G52)
+    //  - Leve: 540p @ 30 FPS + ZeroFG ReallyZero (30 -> 60 FPS), FSR 1 (Mali-G57, SD 695/720G/845, Dimensity 700-1080)
+    //  - Equilibrado: 720p @ 60 FPS, DoF + Brilho, Aniso 4x (SD 855/865/870/888, Dimensity 1100-7200, Tensor)
+    //  - Alto: 1080p @ 60 FPS, DoF + Motion Blur, Aniso 16x (Dimensity 8100-9400 / Mali-G615 POCO X6 Pro, SD 8 Gen 1/2, Exynos 2200/2400)
+    //  - Ultra: 2K (1440p) @ 60 FPS + ZeroFG Zero (60 -> 120 FPS em 120 Hz), DoF + Motion Blur, Aniso 16x (SD 8 Gen 3 / 8 Elite - Odin 3)
+    GraphicsPreset.MINIMUM -> PresetSpec(InternalResolution.P480, false, false, false, false, 30, "off", "bilinear", -1)
+    GraphicsPreset.LIGHT -> PresetSpec(InternalResolution.P540, false, false, false, false, 30, "reallyzero", "fsr", -1)
+    GraphicsPreset.BALANCED -> PresetSpec(InternalResolution.P720, true, true, false, false, 60, "off", "bilinear", 3)
+    GraphicsPreset.HIGH -> PresetSpec(InternalResolution.P1080, true, false, true, false, 60, "off", "bilinear", 5)
     // Brilho e filtro suave sao feitos para 720p: acima disso fazem halo / desfocam (fx_*_sub).
-    GraphicsPreset.ULTRA -> PresetSpec(InternalResolution.P1440, true, false, true, false, false, "bilinear", 5)
+    GraphicsPreset.ULTRA -> PresetSpec(InternalResolution.P1440, true, false, true, false, 60, "zero", "bilinear", 5)
 }
 
 /** A resolucao de cada predefinicao (para os cartoes). */
@@ -523,10 +506,10 @@ val GraphicsPreset.resolution: InternalResolution get() = spec().resolution
 
 fun GameConfig.withPreset(p: GraphicsPreset): GameConfig {
     val t = p.spec()
-    val fps60 = if (frameRate == 30) 60 else frameRate
     return copy(
         resolution = t.resolution,
-        frameRate = if (t.fps30) 30 else fps60,
+        frameRate = t.fps,
+        zeroFgMode = if (useRenut) t.zeroFgMode else "off",
         frameskip = false,
         presentEffect = t.presentEffect,
         fsrQuality = "auto",
@@ -547,10 +530,12 @@ fun GameConfig.withPreset(p: GraphicsPreset): GameConfig {
 /** A predefinicao que corresponde as opcoes atuais, ou null (personalizado). */
 fun GameConfig.matchingPreset(): GraphicsPreset? = GraphicsPreset.entries.firstOrNull { p ->
     val t = p.spec()
+    val wantZfg = if (useRenut) t.zeroFgMode else "off"
+    val curZfg = if (useRenut) zeroFgMode else "off"
     t.resolution == resolution && t.depthOfField == depthOfField && t.glowBlur == glowBlur &&
         t.motionBlur == motionBlur && t.softFilter == softFilter && fxaa == "none" &&
         t.anisotropic == anisotropic && t.presentEffect == presentEffect &&
-        (frameRate == 30) == t.fps30 && !frameskip
+        frameRate == t.fps && curZfg == wantZfg && !frameskip
 }
 
 /**

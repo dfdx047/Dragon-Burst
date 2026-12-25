@@ -26,11 +26,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,6 +55,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dfdx047.dragonburst.R
+import com.dfdx047.dragonburst.achievements.AchievementEntry
+import com.dfdx047.dragonburst.achievements.AchievementIconBox
+import com.dfdx047.dragonburst.achievements.AchievementRepository
+import com.dfdx047.dragonburst.achievements.AchievementSummary
+import com.dfdx047.dragonburst.achievements.accentColor
 import com.dfdx047.dragonburst.data.AppPaths
 import com.dfdx047.dragonburst.data.ButtonBadge
 import com.dfdx047.dragonburst.data.ControlStyle
@@ -88,11 +95,23 @@ sealed class MenuItem {
     abstract val label: String
     open val help: String? = null
     open val restart: Boolean = false
-    val selectable: Boolean get() = this !is MHeader && this !is MInfo
+    val selectable: Boolean get() = this !is MHeader && this !is MInfo && this !is MAchievementProgress
 }
 
 class MHeader(override val label: String) : MenuItem()
 class MInfo(override val label: String) : MenuItem()
+
+class MAchievementProgress(
+    override val label: String,
+    val progress: Float,
+) : MenuItem()
+
+class MAchievementRow(
+    val entry: AchievementEntry,
+) : MenuItem() {
+    override val label: String get() = entry.label
+    override val help: String? get() = entry.description.ifBlank { null }
+}
 
 class MToggle(
     override val label: String,
@@ -289,6 +308,7 @@ class MenuModel(private val context: Context, private val prefs: LauncherPrefs, 
     private var saves by mutableStateOf<List<String>>(emptyList())
     private var savePick by mutableIntStateOf(0)
     private var saveStatus by mutableStateOf<String?>(null)
+    private var achievements by mutableStateOf(AchievementSummary(emptyList(), gameInstalled = true))
     private var confirmExit by mutableStateOf(false)
 
     private fun s(id: Int) = context.getString(id)
@@ -306,9 +326,16 @@ class MenuModel(private val context: Context, private val prefs: LauncherPrefs, 
         haptics = prefs.touchHaptics
         pauseMenus = prefs.pauseOnMenus
         refreshSaves()
+        refreshAchievements()
         saveStatus = null
         confirmExit = false
         selfTestRefused = false
+    }
+
+    fun refreshAchievements() {
+        val lang = context.resources.configuration.locales[0].language
+        val snap = NativeGameState.achievementsSnapshot()
+        achievements = AchievementRepository.loadLive(snap, lang)
     }
 
     private fun refreshSaves() {
@@ -343,6 +370,7 @@ class MenuModel(private val context: Context, private val prefs: LauncherPrefs, 
             s(R.string.tab_game),
             s(R.string.tab_controls),
             s(R.string.saves_title),
+            s(R.string.tab_achievements),
             s(R.string.menu_tab_system),
         )
 
@@ -356,6 +384,7 @@ class MenuModel(private val context: Context, private val prefs: LauncherPrefs, 
         3 -> gameItems()
         4 -> controlItems()
         5 -> saveItems()
+        6 -> achievementItems()
         else -> systemItems()
     }
 
@@ -448,14 +477,13 @@ class MenuModel(private val context: Context, private val prefs: LauncherPrefs, 
                 actions.setDisplayRate(wantedHz)
             }
         }
-        // 0092: os dois 120 so com tela de 120 Hz; a tela muda de modo ao vivo (GameActivity).
+        // 120 FPS nativo so aparece em telas de 120 Hz; a tela muda de modo ao vivo (GameActivity).
         val has120 = DisplayRates.supports120(context)
         val modes = buildList {
             add(FrameMode.FPS30 to "30 FPS")
             add(FrameMode.FPS60 to "60 FPS")
             if (has120) {
                 add(FrameMode.FPS120_NATIVE to s(R.string.perf_fps_120_native))
-                add(FrameMode.FPS120_INTERP to s(R.string.perf_fps_120_interp))
             }
         }
         list += choice(
@@ -469,7 +497,6 @@ class MenuModel(private val context: Context, private val prefs: LauncherPrefs, 
         when {
             !has120 -> list += MInfo(s(R.string.perf_fps_120_unavailable, DisplayRates.maxRefreshHz(context).roundToInt()))
             c.frameMode == FrameMode.FPS120_NATIVE -> list += MInfo(s(R.string.perf_fps_120_native_note))
-            c.frameMode == FrameMode.FPS120_INTERP -> list += MInfo(s(R.string.perf_fps_120_interp_note))
         }
         list += MToggle(s(R.string.settings_show_fps), null, c.showFps) { v ->
             set(c.copy(showFps = v), mapOf("debug_overlay" to v.toString()))
@@ -719,6 +746,37 @@ class MenuModel(private val context: Context, private val prefs: LauncherPrefs, 
         return list
     }
 
+    private fun achievementItems(): List<MenuItem> {
+        val sum = achievements
+        val list = ArrayList<MenuItem>()
+        if (sum.totalCount == 0) {
+            list += MInfo(s(R.string.ach_empty))
+            return list
+        }
+        list += MAchievementProgress(
+            label = s(
+                R.string.ach_progress_line,
+                sum.unlockedCount,
+                sum.totalCount,
+                sum.percent,
+                sum.unlockedGamerscore,
+                sum.totalGamerscore,
+            ),
+            progress = sum.progress,
+        )
+        val unlocked = sum.entries.filter { it.unlocked }
+        val locked = sum.entries.filter { !it.unlocked }
+        if (unlocked.isNotEmpty()) {
+            list += MHeader(s(R.string.ach_filter_unlocked, unlocked.size))
+            unlocked.forEach { list += MAchievementRow(it) }
+        }
+        if (locked.isNotEmpty()) {
+            list += MHeader(s(R.string.ach_filter_locked, locked.size))
+            locked.forEach { list += MAchievementRow(it) }
+        }
+        return list
+    }
+
     private var selfTestRefused by mutableStateOf(false)
     private var exportStatus by mutableStateOf<String?>(null)
 
@@ -774,7 +832,10 @@ fun AndroidGameMenu(model: MenuModel, controller: MenuController) {
     }
     val shape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp)
     val listState = rememberLazyListState()
-    val tabScroll = rememberScrollState()
+    val tabListState = rememberLazyListState()
+    LaunchedEffect(controller.tab) {
+        tabListState.animateScrollToItem(controller.tab.coerceAtLeast(0))
+    }
     LaunchedEffect(controller.tab, controller.row) {
         if (controller.row >= 0) listState.animateScrollToItem((controller.row - 2).coerceAtLeast(0))
     }
@@ -854,15 +915,16 @@ fun AndroidGameMenu(model: MenuModel, controller: MenuController) {
                 }
             }
 
-            // Abas compactas (toque + LB/RB)
-            Row(
+            // Abas compactas (toque + LB/RB, com rolagem automatica para a aba ativa)
+            LazyRow(
                 Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(tabScroll)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(vertical = 6.dp),
+                state = tabListState,
+                contentPadding = PaddingValues(horizontal = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                tabs.forEachIndexed { i, t ->
+                itemsIndexed(tabs) { i, t ->
                     val on = i == controller.tab
                     Box(
                         Modifier
@@ -977,6 +1039,85 @@ private fun MenuRow(item: MenuItem, selected: Boolean, onClick: () -> Unit, onAd
             color = DfColors.Cream.copy(alpha = 0.8f),
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
         )
+        is MAchievementProgress -> Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Text(
+                item.label,
+                style = MaterialTheme.typography.labelMedium,
+                color = DfColors.Gold,
+            )
+            LinearProgressIndicator(
+                progress = { item.progress },
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                color = DfColors.Gold,
+                trackColor = Color.White.copy(alpha = 0.16f),
+            )
+        }
+        is MAchievementRow -> {
+            val ach = item.entry
+            val accent = ach.tier.accentColor()
+            val bg = if (selected) {
+                Brush.horizontalGradient(listOf(DfColors.Lavender.copy(alpha = 0.85f), DfColors.Lavender.copy(alpha = 0.18f)))
+            } else {
+                Brush.horizontalGradient(listOf(Color.Black.copy(alpha = if (ach.unlocked) 0.34f else 0.18f), Color.Transparent))
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(bg)
+                    .border(
+                        width = if (selected || ach.unlocked) 1.dp else 0.dp,
+                        color = if (selected) DfColors.Gold.copy(alpha = 0.85f) else if (ach.unlocked) accent.copy(alpha = 0.45f) else Color.Transparent,
+                        shape = RoundedCornerShape(10.dp),
+                    )
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AchievementIconBox(
+                    iconFile = ach.iconFile,
+                    tier = ach.tier,
+                    unlocked = ach.unlocked,
+                    sizeDp = 36,
+                )
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        ach.label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (ach.unlocked) Color.White else DfColors.Cream.copy(alpha = 0.7f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val date = ach.formattedDate()
+                    Text(
+                        when {
+                            ach.unlocked && date != null -> androidx.compose.ui.res.stringResource(R.string.ach_unlocked_at, date)
+                            ach.unlocked -> androidx.compose.ui.res.stringResource(R.string.ach_unlocked_badge)
+                            else -> ach.description.ifBlank { androidx.compose.ui.res.stringResource(R.string.ach_locked_badge) }
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (ach.unlocked) DfColors.Ok else DfColors.Cream.copy(alpha = 0.55f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "${ach.gamerscore} G",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (ach.unlocked) accent else DfColors.Cream.copy(alpha = 0.5f),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
         else -> {
             val bg = if (selected) {
                 Brush.horizontalGradient(listOf(DfColors.Lavender.copy(alpha = 0.85f), DfColors.Lavender.copy(alpha = 0.18f)))

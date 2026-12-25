@@ -167,6 +167,26 @@ object NativeGameState {
         }
     }
 
+    /** Proximo toast de conquista desbloqueada (JSON), ou null se a fila estiver vazia. */
+    fun pollAchievementToast(): String? {
+        if (!available) return null
+        return try {
+            nativePollAchievementToast()
+        } catch (_: UnsatisfiedLinkError) {
+            null
+        }
+    }
+
+    /** Estado ao vivo de todas as conquistas no AchievementManager (JSON), ou null sem runtime. */
+    fun achievementsSnapshot(): String? {
+        if (!available) return null
+        return try {
+            nativeAchievementsSnapshot()
+        } catch (_: UnsatisfiedLinkError) {
+            null
+        }
+    }
+
     const val SOUND_MOVE = 0
     const val SOUND_CONFIRM = 1
     const val SOUND_BACK = 2
@@ -206,6 +226,8 @@ object NativeGameState {
     @JvmStatic private external fun nativeLogLine(line: String)
     @JvmStatic private external fun nativeSetDisplayHz(hz: Float)
     @JvmStatic private external fun nativePresentInfo(): String
+    @JvmStatic private external fun nativePollAchievementToast(): String?
+    @JvmStatic private external fun nativeAchievementsSnapshot(): String?
 
     @JvmStatic
     private external fun nativeFightFlag(): Int

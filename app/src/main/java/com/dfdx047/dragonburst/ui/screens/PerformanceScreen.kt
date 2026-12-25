@@ -41,6 +41,7 @@ import com.dfdx047.dragonburst.data.recommendedPreset
 import com.dfdx047.dragonburst.data.withFrameMode
 import com.dfdx047.dragonburst.data.withPreset
 import com.dfdx047.dragonburst.ui.LauncherViewModel
+import com.dfdx047.dragonburst.ui.components.HelpButton
 import com.dfdx047.dragonburst.ui.components.Level
 import com.dfdx047.dragonburst.ui.components.Pill
 import com.dfdx047.dragonburst.ui.components.SectionCard
@@ -93,6 +94,13 @@ fun PerformanceScreen(vm: LauncherViewModel) {
             GraphicsPreset.HIGH to stringResource(R.string.preset_high_socs),
             GraphicsPreset.ULTRA to stringResource(R.string.preset_ultra_socs),
         )
+        val presetHelps = mapOf(
+            GraphicsPreset.MINIMUM to stringResource(R.string.preset_minimum_help),
+            GraphicsPreset.LIGHT to stringResource(R.string.preset_light_help),
+            GraphicsPreset.BALANCED to stringResource(R.string.preset_balanced_help),
+            GraphicsPreset.HIGH to stringResource(R.string.preset_high_help),
+            GraphicsPreset.ULTRA to stringResource(R.string.preset_ultra_help),
+        )
         SectionCard(
             title = stringResource(R.string.preset_title),
             icon = Icons.Filled.Tune,
@@ -103,6 +111,7 @@ fun PerformanceScreen(vm: LauncherViewModel) {
                     name = presetNames.getValue(p),
                     desc = presetDescs.getValue(p),
                     socs = stringResource(R.string.preset_for, presetSocs.getValue(p)),
+                    helpLong = presetHelps.getValue(p),
                     selected = current == p,
                     recommended = recommended == p,
                 ) { vm.updateConfig { it.withPreset(p) } }
@@ -138,7 +147,6 @@ fun PerformanceScreen(vm: LauncherViewModel) {
                 add(FrameMode.FPS60 to "60 FPS")
                 if (has120) {
                     add(FrameMode.FPS120_NATIVE to stringResource(R.string.perf_fps_120_native))
-                    add(FrameMode.FPS120_INTERP to stringResource(R.string.perf_fps_120_interp))
                 }
             }
             SettingSegmented(
@@ -331,6 +339,7 @@ private fun PresetCard(
     name: String,
     desc: String,
     socs: String,
+    helpLong: String,
     selected: Boolean,
     recommended: Boolean,
     onClick: () -> Unit,
@@ -349,9 +358,10 @@ private fun PresetCard(
         ),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 if (recommended) Pill(stringResource(R.string.preset_badge_recommended), Level.OK.color())
+                HelpButton(name, helpLong)
             }
             Text(desc, style = MaterialTheme.typography.bodySmall)
             Text(socs, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)

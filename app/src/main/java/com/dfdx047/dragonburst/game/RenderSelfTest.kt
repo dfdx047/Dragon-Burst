@@ -119,7 +119,7 @@ class RenderSelfTest(
         val present = NativeGameState.presentInfo()
         report.append("Apresentacao: ").append(present.ifEmpty { "desconhecida" })
             .append(" | frame_rate=").append(NativeGameState.getCvar("frame_rate"))
-            .append(" dbz3_frame_interpolation=").append(NativeGameState.getCvar("dbz3_frame_interpolation"))
+            .append(" swordman_zerofg_mode=").append(NativeGameState.getCvar("swordman_zerofg_mode"))
             .append('\n')
         report.append("Config: " + base.entries.joinToString(" ") { "${it.key}=${it.value}" } + "\n\n")
         showStatus("Autoteste do render: a congelar a luta...")

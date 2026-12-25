@@ -17,6 +17,8 @@ import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dfdx047.dragonburst.R
+import com.dfdx047.dragonburst.achievements.AchievementRepository
+import com.dfdx047.dragonburst.achievements.AchievementSummary
 import com.dfdx047.dragonburst.data.AppLanguage
 import com.dfdx047.dragonburst.data.ControlStyle
 import com.dfdx047.dragonburst.data.DarkMode
@@ -33,6 +35,7 @@ import com.dfdx047.dragonburst.data.LauncherPrefs
 import com.dfdx047.dragonburst.data.ThemeMode
 import com.dfdx047.dragonburst.drivers.DriverAsset
 import com.dfdx047.dragonburst.drivers.DriverException
+import com.dfdx047.dragonburst.drivers.DriverFamily
 import com.dfdx047.dragonburst.drivers.DriverRelease
 import com.dfdx047.dragonburst.drivers.DriverRepository
 import com.dfdx047.dragonburst.drivers.DriverSource
@@ -49,6 +52,7 @@ import com.dfdx047.dragonburst.textures.TexturePackReport
 import com.dfdx047.dragonburst.textures.TexturePacks
 import com.dfdx047.dragonburst.update.UpdateChecker
 import com.dfdx047.dragonburst.update.UpdateInfo
+import com.dfdx047.dragonburst.update.UpdateNotifier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -257,6 +261,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 if (lost) showGpuLost = true
             }
             runtimeTextureLog = TexturePacks.runtimeLog()
+            refreshAchievements()
         }
     }
 
@@ -349,6 +354,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 busy = null
             }
             install = GameFiles.check()
+            refreshAchievements()
         }
     }
 
@@ -367,6 +373,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 busy = null
             }
             install = GameFiles.check()
+            refreshAchievements()
         }
     }
 
@@ -640,6 +647,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     // --------------------------------------------------------------- drivers
     val isAdreno = DriverRepository.isAdreno()
+    val detectedDriverFamily = DriverRepository.detectedFamily()
     val socName = DriverRepository.socName()
     /** O que a tabela do Turnip diz deste Snapdragon (GPU, geracao, estado, builds). */
     val turnipGpu = com.dfdx047.dragonburst.drivers.TurnipSupport.detect()
@@ -660,7 +668,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var activeDriver by mutableStateOf<String?>(null)
         private set
-    var driverSource by mutableStateOf(DriverRepository.SOURCES.first())
+    var driverFamily by mutableStateOf(detectedDriverFamily ?: DriverFamily.TURNIP)
+        private set
+    var driverSource by mutableStateOf(
+        DriverRepository.sourcesFor(detectedDriverFamily ?: DriverFamily.TURNIP).first(),
+    )
         private set
     var driverReleases by mutableStateOf<List<DriverRelease>>(emptyList())
         private set
@@ -668,6 +680,13 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var driverReleasesError by mutableStateOf(false)
         private set
+
+    fun selectDriverFamily(family: DriverFamily) {
+        if (driverFamily == family && driverReleases.isNotEmpty()) return
+        driverFamily = family
+        val first = DriverRepository.sourcesFor(family).firstOrNull() ?: DriverRepository.SOURCES.first()
+        loadDriverReleases(first)
+    }
     /**
      * Aviso de primeiro arranque (GPUs e drivers). Mostrado uma vez a todos; tambem se
      * abre pelo Sobre. Substitui o antigo aviso do Turnip (o texto ja fala do Turnip).
@@ -731,7 +750,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 val d = DriverRepository.download(asset) { done, total ->
                     busy = Busy(R.string.busy_downloading_driver, asset.name, if (total > 0) done.toFloat() / total else null)
                 }
-                say(R.string.msg_driver_installed, d.name)
+                // Aplica e ativa automaticamente assim que o download termina.
+                DriverRepository.activate(d)
+                prefs.clearDriverBootState()
+                driverBootFailed = ""
+                say(R.string.msg_driver_installed_active, d.name)
             } catch (e: DriverException) {
                 say(driverError(e), e.message ?: "-")
             } finally {
@@ -748,7 +771,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             busy = Busy(R.string.busy_installing_driver, name)
             try {
                 val d = DriverRepository.importUri(ctx, uri, name)
-                say(R.string.msg_driver_installed, d.name)
+                // Aplica e ativa automaticamente assim que a importacao termina.
+                DriverRepository.activate(d)
+                prefs.clearDriverBootState()
+                driverBootFailed = ""
+                say(R.string.msg_driver_installed_active, d.name)
             } catch (e: DriverException) {
                 say(driverError(e), e.message ?: "-")
             } finally {
@@ -792,6 +819,20 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ------------------------------------------------------------ conquistas
+    var achievements by mutableStateOf(AchievementSummary(emptyList(), gameInstalled = false))
+        private set
+
+    fun refreshAchievements() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val lang = getApplication<Application>().resources.configuration.locales[0].language
+            val loaded = AchievementRepository.load(lang)
+            withContext(Dispatchers.Main) {
+                achievements = loaded
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ logs
     fun exportLogs(context: Context) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -813,12 +854,42 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var updateInfo by mutableStateOf<UpdateInfo?>(null)
         private set
     var showUpdateDialog by mutableStateOf(false)
+    var updateDownloading by mutableStateOf(false)
+        private set
+    var updateDownloadProgress by mutableStateOf<Float?>(null)
+        private set
+    var updateDownloadedBytes by mutableStateOf(0L)
+        private set
+    var updateTotalBytes by mutableStateOf(0L)
+        private set
+    var updateDownloadError by mutableStateOf<String?>(null)
+        private set
     private var startupCheckDone = false
 
     fun checkUpdatesOnLaunch() {
         if (startupCheckDone || !prefs.checkUpdatesOnStart) return
         startupCheckDone = true
+        // Se o worker em segundo plano ja detectou uma versao mais nova nao ignorada, abre imediatamente.
+        val cached = UpdateInfo.fromJson(prefs.cachedUpdateJson)
+        if (cached != null && UpdateChecker.isNewer(cached.version, UpdateChecker.currentVersion()) &&
+            prefs.skippedUpdate != cached.version
+        ) {
+            updateInfo = cached
+            updateState = UpdateState.AVAILABLE
+            showUpdateDialog = true
+        }
         checkUpdates(manual = false)
+    }
+
+    /** Chamado ao tocar na notificacao Android de atualizacao. */
+    fun openUpdateFromNotification() {
+        val cached = UpdateInfo.fromJson(prefs.cachedUpdateJson)
+        if (cached != null && UpdateChecker.isNewer(cached.version, UpdateChecker.currentVersion())) {
+            updateInfo = cached
+            updateState = UpdateState.AVAILABLE
+            showUpdateDialog = true
+        }
+        checkUpdates(manual = true)
     }
 
     fun checkUpdates(manual: Boolean) {
@@ -826,12 +897,22 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             updateState = UpdateState.CHECKING
             try {
                 val info = UpdateChecker.check()
-                updateInfo = info
-                updateState = if (info == null) UpdateState.UP_TO_DATE else UpdateState.AVAILABLE
-                if (info != null && (manual || prefs.skippedUpdate != info.version)) showUpdateDialog = true
-                if (info == null && manual) say(R.string.msg_up_to_date)
+                withContext(Dispatchers.Main) {
+                    updateInfo = info
+                    updateState = if (info == null) UpdateState.UP_TO_DATE else UpdateState.AVAILABLE
+                }
+                if (info != null) {
+                    prefs.cachedUpdateJson = info.toJson()
+                    if (manual || prefs.skippedUpdate != info.version) {
+                        withContext(Dispatchers.Main) { showUpdateDialog = true }
+                    }
+                } else {
+                    prefs.cachedUpdateJson = null
+                    UpdateNotifier.cancel(getApplication())
+                    if (manual) say(R.string.msg_up_to_date)
+                }
             } catch (e: Exception) {
-                updateState = UpdateState.FAILED
+                withContext(Dispatchers.Main) { updateState = UpdateState.FAILED }
                 if (manual) say(R.string.err_update_check)
             }
         }
@@ -839,27 +920,47 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun skipUpdate() {
         prefs.skippedUpdate = updateInfo?.version
+        UpdateNotifier.cancel(getApplication())
         showUpdateDialog = false
+    }
+
+    fun dismissUpdateDialog() {
+        if (!updateDownloading) showUpdateDialog = false
     }
 
     fun downloadUpdate(context: Context) {
         val info = updateInfo ?: return
+        if (updateDownloading) return
         if (info.apkUrl == null) {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.pageUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
-        showUpdateDialog = false
+        updateDownloading = true
+        updateDownloadError = null
+        updateDownloadedBytes = 0L
+        updateTotalBytes = info.apkSize
+        updateDownloadProgress = if (info.apkSize > 0) 0f else null
         viewModelScope.launch(Dispatchers.IO) {
-            busy = Busy(R.string.busy_downloading_update, info.version)
             try {
                 val apk = UpdateChecker.downloadApk(info) { done, total ->
-                    busy = Busy(R.string.busy_downloading_update, info.version, if (total > 0) done.toFloat() / total else null)
+                    val effTotal = if (total > 0) total else info.apkSize
+                    val prog = if (effTotal > 0) (done.toFloat() / effTotal).coerceIn(0f, 1f) else null
+                    updateDownloadedBytes = done
+                    updateTotalBytes = effTotal
+                    updateDownloadProgress = prog
                 }
-                withContext(Dispatchers.Main) { UpdateChecker.install(context, apk) }
+                withContext(Dispatchers.Main) {
+                    updateDownloading = false
+                    showUpdateDialog = false
+                    UpdateNotifier.cancel(context)
+                    UpdateChecker.install(context, apk)
+                }
             } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    updateDownloading = false
+                    updateDownloadError = e.message ?: "-"
+                }
                 say(R.string.err_network, e.message ?: "-")
-            } finally {
-                busy = null
             }
         }
     }
@@ -879,6 +980,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         refreshTexturePacks()
         refreshSaves()
         refreshDrivers()
+        refreshAchievements()
     }
 
     companion object {

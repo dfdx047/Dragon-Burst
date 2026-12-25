@@ -2,11 +2,14 @@ package com.dfdx047.dragonburst
 
 import android.app.Application
 import com.dfdx047.dragonburst.data.AppPaths
+import com.dfdx047.dragonburst.update.UpdateNotifier
 
 class DragonBurstApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AppPaths.init(this)
+        UpdateNotifier.ensureChannel(this)
+        UpdateNotifier.schedulePeriodic(this)
     }
 
     companion object {

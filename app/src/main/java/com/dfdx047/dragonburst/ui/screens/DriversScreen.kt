@@ -6,6 +6,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,13 +20,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -38,36 +39,40 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.dfdx047.dragonburst.R
+import com.dfdx047.dragonburst.drivers.DriverFamily
 import com.dfdx047.dragonburst.drivers.DriverRelease
 import com.dfdx047.dragonburst.drivers.DriverRepository
 import com.dfdx047.dragonburst.drivers.InstalledDriver
+import com.dfdx047.dragonburst.drivers.TurnipSupport
 import com.dfdx047.dragonburst.ui.LauncherViewModel
 import com.dfdx047.dragonburst.ui.components.Level
 import com.dfdx047.dragonburst.ui.components.Pill
 import com.dfdx047.dragonburst.ui.components.SectionCard
-import com.dfdx047.dragonburst.ui.components.SettingSwitch
 import com.dfdx047.dragonburst.ui.components.SettingSegmented
 import com.dfdx047.dragonburst.ui.components.StatusLine
 import com.dfdx047.dragonburst.ui.components.formatBytes
 import com.dfdx047.dragonburst.ui.theme.DfColors
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DriversScreen(vm: LauncherViewModel) {
     val context = LocalContext.current
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) vm.importDriver(uri)
     }
+    val orderedFamilies = remember { DriverRepository.orderedFamilies() }
+    val detectedFamily = vm.detectedDriverFamily
+
     LaunchedEffect(Unit) {
         vm.refreshDrivers()
-        vm.refreshTurnipBisect()
-        // As listas para baixar sao todas de Turnip (so Adreno): na Mali e nas outras GPUs fica so o importar.
-        if (vm.isAdreno && vm.driverReleases.isEmpty() && !vm.driverReleasesLoading) vm.loadDriverReleases()
+        if (vm.driverReleases.isEmpty() && !vm.driverReleasesLoading) vm.loadDriverReleases()
     }
 
     LazyColumn(
@@ -82,26 +87,29 @@ fun DriversScreen(vm: LauncherViewModel) {
                 if (g.adreno != 0) {
                     Text(stringResource(R.string.drivers_gpu_line, g.adreno, g.gen), style = MaterialTheme.typography.bodyMedium)
                 }
-                if (vm.isAdreno) {
-                    StatusLine(
-                        stringResource(
-                            when (g.level) {
-                                com.dfdx047.dragonburst.drivers.TurnipSupport.Level.STABLE -> R.string.drivers_turnip_stable
-                                com.dfdx047.dragonburst.drivers.TurnipSupport.Level.EXPERIMENTAL -> R.string.drivers_turnip_experimental
-                                else -> R.string.drivers_turnip_unsupported
-                            },
-                            g.builds,
-                        ),
-                        if (g.level == com.dfdx047.dragonburst.drivers.TurnipSupport.Level.STABLE) Level.INFO else Level.WARN,
-                    )
-                    if (g.tuDebug.isNotEmpty()) {
-                        StatusLine(stringResource(R.string.drivers_turnip_auto, g.tuDebug), Level.INFO)
+                when (detectedFamily) {
+                    DriverFamily.TURNIP -> {
+                        StatusLine(
+                            stringResource(
+                                when (g.level) {
+                                    TurnipSupport.Level.STABLE -> R.string.drivers_turnip_stable
+                                    TurnipSupport.Level.EXPERIMENTAL -> R.string.drivers_turnip_experimental
+                                    else -> R.string.drivers_turnip_unsupported
+                                },
+                                g.builds,
+                            ),
+                            if (g.level == TurnipSupport.Level.STABLE) Level.INFO else Level.WARN,
+                        )
+                        if (g.tuDebug.isNotEmpty()) {
+                            StatusLine(stringResource(R.string.drivers_turnip_auto, g.tuDebug), Level.INFO)
+                        }
                     }
-                    if (vm.driverBootFailed.isNotEmpty()) {
-                        StatusLine(stringResource(R.string.drivers_boot_failed, vm.driverBootFailed.substringBefore(':')), Level.WARN)
-                    }
-                } else {
-                    StatusLine(stringResource(R.string.drivers_not_adreno), Level.WARN)
+                    DriverFamily.PANVK -> StatusLine(stringResource(R.string.drivers_mali_hint), Level.INFO)
+                    DriverFamily.RADV -> StatusLine(stringResource(R.string.drivers_xclipse_hint), Level.INFO)
+                    null -> StatusLine(stringResource(R.string.drivers_unknown_gpu), Level.WARN)
+                }
+                if (vm.driverBootFailed.isNotEmpty()) {
+                    StatusLine(stringResource(R.string.drivers_boot_failed, vm.driverBootFailed.substringBefore(':')), Level.WARN)
                 }
                 val renutMissing = vm.renutMissing
                 if (renutMissing.isNotEmpty()) {
@@ -110,55 +118,37 @@ fun DriversScreen(vm: LauncherViewModel) {
             }
         }
         item {
-            SectionCard(stringResource(R.string.drivers_active_title), Icons.Filled.Memory) {
+            SectionCard(
+                title = stringResource(R.string.drivers_active_title),
+                icon = Icons.Filled.Memory,
+                helpLong = stringResource(R.string.drivers_auto_apply_help),
+            ) {
                 val active = vm.activeDriver
                 Text(
                     if (active == null) stringResource(R.string.driver_current_system) else stringResource(R.string.driver_current, active),
                     style = MaterialTheme.typography.bodyLarge,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     OutlinedButton(onClick = { vm.useSystemDriver() }, enabled = active != null) {
-                        Text(stringResource(R.string.drivers_use_system))
+                        Text(stringResource(R.string.drivers_use_system), maxLines = 1, softWrap = false)
                     }
-                    FilledTonalButton(onClick = { pickFile.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }, enabled = vm.busy == null) {
+                    FilledTonalButton(
+                        onClick = { pickFile.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                        enabled = vm.busy == null,
+                    ) {
                         Icon(Icons.Filled.FileOpen, null)
                         Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.drivers_import))
+                        Text(stringResource(R.string.drivers_import), maxLines = 1, softWrap = false)
                     }
                 }
-                Text(stringResource(R.string.drivers_restart_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        if (vm.isAdreno) item {
-            // Testes A/B dos glitches do Turnip nos Adreno 6xx (RP5): cada opcao liga um
-            // conjunto de correcoes no arranque do jogo (GameActivity.applyTurnipCompat).
-            SectionCard(stringResource(R.string.turnip_compat_title), Icons.Filled.Build, subtitle = stringResource(R.string.turnip_compat_sub)) {
-                listOf(
-                    1 to R.string.turnip_compat_single_buffer,
-                    8 to R.string.turnip_compat_bc,
-                    2 to R.string.turnip_compat_sysmem,
-                    4 to R.string.turnip_compat_nolrz,
-                    16 to R.string.turnip_compat_paths,
-                    32 to R.string.turnip_compat_depth,
-                    64 to R.string.turnip_compat_sync,
-                    128 to R.string.turnip_compat_ir3_nopreamble,
-                    256 to R.string.turnip_compat_ir3_nouboopt,
-                    512 to R.string.turnip_compat_ir3_nofp16,
-                ).forEach { (bit, label) ->
-                    SettingSwitch(
-                        stringResource(label),
-                        checked = (vm.turnipCompatFlags and bit) != 0,
-                    ) { on -> vm.setTurnipCompatFlag(bit, on) }
-                }
-                SettingSwitch(
-                    stringResource(R.string.turnip_bisect),
-                    checked = vm.turnipBisect,
-                ) { on -> vm.changeTurnipBisect(on) }
-                if (vm.turnipBisect) {
-                    val steps = com.dfdx047.dragonburst.drivers.TurnipSupport.BISECT
-                    val next = Math.floorMod(vm.turnipBisectStep, steps.size)
-                    StatusLine(stringResource(R.string.turnip_bisect_next, steps[next][0], steps.size), Level.INFO)
-                }
+                Text(
+                    stringResource(R.string.drivers_restart_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         if (vm.installedDrivers.isNotEmpty()) {
@@ -172,11 +162,36 @@ fun DriversScreen(vm: LauncherViewModel) {
                 )
             }
         }
-        if (vm.isAdreno) item {
-            SectionCard(stringResource(R.string.drivers_download_title), Icons.Filled.CloudDownload, subtitle = stringResource(R.string.drivers_download_sub)) {
+        item {
+            SectionCard(
+                title = stringResource(R.string.drivers_download_title),
+                icon = Icons.Filled.CloudDownload,
+                subtitle = stringResource(R.string.drivers_download_sub),
+            ) {
+                val familyLabel: @Composable (DriverFamily) -> String = { fam ->
+                    val base = when (fam) {
+                        DriverFamily.TURNIP -> stringResource(R.string.drivers_family_turnip)
+                        DriverFamily.PANVK -> stringResource(R.string.drivers_family_panvk)
+                        DriverFamily.RADV -> stringResource(R.string.drivers_family_radv)
+                    }
+                    if (fam == detectedFamily) stringResource(R.string.drivers_family_recommended, base) else base
+                }
+                SettingSegmented(
+                    title = stringResource(R.string.drivers_family_title),
+                    options = orderedFamilies.map { it to familyLabel(it) },
+                    selected = vm.driverFamily,
+                    onSelect = { vm.selectDriverFamily(it) },
+                )
+                if (detectedFamily != null && vm.driverFamily != detectedFamily) {
+                    StatusLine(stringResource(R.string.drivers_family_mismatch), Level.WARN)
+                } else if (vm.driverFamily == DriverFamily.PANVK || vm.driverFamily == DriverFamily.RADV) {
+                    StatusLine(stringResource(R.string.drivers_experimental_family_note), Level.INFO)
+                }
+
+                val familySources = DriverRepository.sourcesFor(vm.driverFamily)
                 SettingSegmented(
                     title = stringResource(R.string.drivers_source),
-                    options = DriverRepository.SOURCES.map { it to it.owner },
+                    options = familySources.map { it to it.owner },
                     selected = vm.driverSource,
                     onSelect = { vm.loadDriverReleases(it) },
                 )
@@ -199,7 +214,7 @@ fun DriversScreen(vm: LauncherViewModel) {
                 }
             }
         }
-        if (vm.isAdreno) items(vm.driverReleases, key = { "${it.source.owner}/${it.tag}" }) { r ->
+        items(vm.driverReleases, key = { "${it.source.owner}/${it.tag}" }) { r ->
             ReleaseCard(r, enabled = vm.busy == null) { vm.downloadDriver(it) }
         }
     }

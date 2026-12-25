@@ -171,6 +171,21 @@ class LauncherPrefs(context: Context) {
         get() = prefs.getString(KEY_SKIPPED_UPDATE, null)
         set(v) = prefs.edit().putString(KEY_SKIPPED_UPDATE, v).apply()
 
+    /** Ultima versao para a qual ja disparamos notificacao Android (evita spam repetido). */
+    var notifiedUpdateVersion: String?
+        get() = prefs.getString(KEY_NOTIFIED_UPDATE, null)
+        set(v) = prefs.edit().putString(KEY_NOTIFIED_UPDATE, v).apply()
+
+    /** Cache da ultima release detectada (abre o pop-up imediatamente ao tocar na notificacao). */
+    var cachedUpdateJson: String?
+        get() = prefs.getString(KEY_CACHED_UPDATE_JSON, null)
+        set(v) = prefs.edit().putString(KEY_CACHED_UPDATE_JSON, v).apply()
+
+    /** Ja pedimos a permissao POST_NOTIFICATIONS no Android 13+? */
+    var notifPermissionAsked: Boolean
+        get() = prefs.getBoolean(KEY_NOTIF_PERM_ASKED, false)
+        set(v) = prefs.edit().putBoolean(KEY_NOTIF_PERM_ASKED, v).apply()
+
     companion object {
         const val PREFS_NAME = "dragonburst"
         const val KEY_THEME = "theme"
@@ -193,6 +208,9 @@ class LauncherPrefs(context: Context) {
         const val KEY_RT_DIRECT_MIGRATED = "rt_direct_migrated"
         const val KEY_CHECK_UPDATES = "check_updates"
         const val KEY_SKIPPED_UPDATE = "skipped_update"
+        const val KEY_NOTIFIED_UPDATE = "notified_update_version"
+        const val KEY_CACHED_UPDATE_JSON = "cached_update_json"
+        const val KEY_NOTIF_PERM_ASKED = "notif_perm_asked"
         const val KEY_LAN_MODE = "lan_mode"
         const val KEY_LAN_HOST_IP = "lan_host_ip"
     }

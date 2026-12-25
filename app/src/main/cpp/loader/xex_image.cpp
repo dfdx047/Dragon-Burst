@@ -23,7 +23,9 @@ namespace {
 
 constexpr uint8_t kRetailKey[16] = {0x20, 0xB1, 0x85, 0xA5, 0x9D, 0x28, 0xFD, 0xC3,
                                     0x40, 0x58, 0x3F, 0xBB, 0x08, 0x96, 0xBF, 0x91};
+constexpr uint32_t kResourceInfo = 0x000002FF;
 constexpr uint32_t kFileFormatInfo = 0x000003FF;
+constexpr uint32_t kImageBaseAddress = 0x00010201;
 constexpr uint32_t kExecutionInfo = 0x00040006;
 
 uint32_t Be32(const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; }
@@ -178,6 +180,53 @@ XexImage ReadXexImage(const uint8_t* xex, size_t size) {
   }
   if (r.pe.size() < 2 || r.pe[0] != 'M' || r.pe[1] != 'Z') return fail("imagem sem cabeçalho MZ (chave errada?)");
   return r;
+}
+
+std::vector<uint8_t> ExtractXexXdbf(const uint8_t* xex, size_t size, uint32_t* title_id_out) {
+  if (!xex || size < 0x18 || std::memcmp(xex, "XEX2", 4)) return {};
+  const uint32_t count = Be32(xex + 0x14);
+  if (0x18 + uint64_t(count) * 8 > size) return {};
+
+  uint32_t base_addr = 0x82000000u;
+  uint32_t res_offset = 0;
+  for (uint32_t i = 0; i < count; ++i) {
+    const uint8_t* h = xex + 0x18 + i * 8;
+    const uint32_t key = Be32(h), value = Be32(h + 4);
+    if (key == kImageBaseAddress) base_addr = value;
+    if (key == kResourceInfo && value + 4 <= size) res_offset = value;
+  }
+  if (!res_offset) return {};
+
+  const auto img = ReadXexImage(xex, size);
+  if (title_id_out) *title_id_out = img.title_id;
+  if (!img.error.empty() || img.pe.empty()) return {};
+
+  const uint32_t res_size = Be32(xex + res_offset);
+  if (res_size < 4 || uint64_t(res_offset) + res_size > size) return {};
+  const uint32_t res_count = (res_size - 4) / 16;
+
+  char title_hex[16] = {};
+  std::snprintf(title_hex, sizeof(title_hex), "%08X", img.title_id);
+
+  std::vector<uint8_t> fallback;
+  for (uint32_t i = 0; i < res_count; ++i) {
+    const uint8_t* entry = xex + res_offset + 4 + i * 16;
+    char name[9] = {};
+    std::memcpy(name, entry, 8);
+    const uint32_t addr = Be32(entry + 8);
+    const uint32_t rsize = Be32(entry + 12);
+    if (addr < base_addr || rsize < 24) continue;
+    const size_t pe_off = size_t(addr - base_addr);
+    if (pe_off + rsize > img.pe.size()) continue;
+    if (std::memcmp(img.pe.data() + pe_off, "XDBF", 4) != 0) continue;
+    if (img.title_id != 0 && std::strncmp(name, title_hex, 8) == 0) {
+      return std::vector<uint8_t>(img.pe.data() + pe_off, img.pe.data() + pe_off + rsize);
+    }
+    if (fallback.empty()) {
+      fallback.assign(img.pe.data() + pe_off, img.pe.data() + pe_off + rsize);
+    }
+  }
+  return fallback;
 }
 
 }  // namespace dragonburst

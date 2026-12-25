@@ -18,4 +18,7 @@ struct XexImage {
 // Lê o XEX da memória. Só a chave retail (é o disco do jogador).
 XexImage ReadXexImage(const uint8_t* xex, size_t size);
 
+// Extrai o bloco XDBF (tabela de conquistas, textos e ícones PNG) do recurso do título no XEX2.
+std::vector<uint8_t> ExtractXexXdbf(const uint8_t* xex, size_t size, uint32_t* title_id_out = nullptr);
+
 }  // namespace dragonburst

@@ -9,35 +9,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BlurOn
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.PhotoSizeSelectLarge
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Wallpaper
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.dfdx047.dragonburst.R
-import com.dfdx047.dragonburst.data.GameConfig
+import com.dfdx047.dragonburst.drivers.TurnipSupport
 import com.dfdx047.dragonburst.ui.LauncherViewModel
 import com.dfdx047.dragonburst.ui.components.Level
 import com.dfdx047.dragonburst.ui.components.SectionCard
-import com.dfdx047.dragonburst.ui.components.SettingDropdown
-import com.dfdx047.dragonburst.ui.components.SettingSegmented
-import com.dfdx047.dragonburst.ui.components.SettingSlider
 import com.dfdx047.dragonburst.ui.components.SettingSwitch
 import com.dfdx047.dragonburst.ui.components.StatusLine
-import kotlin.math.roundToInt
 
 /**
  * Aba Depuracao: logs, diagnostico de desempenho, capturas de frames e os atalhos do
@@ -47,6 +38,10 @@ import kotlin.math.roundToInt
 fun DebugScreen(vm: LauncherViewModel) {
     val c = vm.config
     val context = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        vm.refreshTurnipBisect()
+    }
 
     Column(
         Modifier
@@ -134,6 +129,42 @@ fun DebugScreen(vm: LauncherViewModel) {
                     stringResource(R.string.settings_direct_resolve_fast_sub),
                     checked = c.directResolveFast,
                 ) { on -> vm.updateConfig { it.copy(directResolveFast = on) } }
+            }
+        }
+
+        // ------------------------------------------- correcoes avancadas Turnip (movidas de Drivers)
+        if (vm.isAdreno) {
+            SectionCard(
+                title = stringResource(R.string.turnip_compat_title),
+                icon = Icons.Filled.Build,
+                subtitle = stringResource(R.string.turnip_compat_sub),
+            ) {
+                listOf(
+                    1 to R.string.turnip_compat_single_buffer,
+                    8 to R.string.turnip_compat_bc,
+                    2 to R.string.turnip_compat_sysmem,
+                    4 to R.string.turnip_compat_nolrz,
+                    16 to R.string.turnip_compat_paths,
+                    32 to R.string.turnip_compat_depth,
+                    64 to R.string.turnip_compat_sync,
+                    128 to R.string.turnip_compat_ir3_nopreamble,
+                    256 to R.string.turnip_compat_ir3_nouboopt,
+                    512 to R.string.turnip_compat_ir3_nofp16,
+                ).forEach { (bit, label) ->
+                    SettingSwitch(
+                        stringResource(label),
+                        checked = (vm.turnipCompatFlags and bit) != 0,
+                    ) { on -> vm.setTurnipCompatFlag(bit, on) }
+                }
+                SettingSwitch(
+                    stringResource(R.string.turnip_bisect),
+                    checked = vm.turnipBisect,
+                ) { on -> vm.changeTurnipBisect(on) }
+                if (vm.turnipBisect) {
+                    val steps = TurnipSupport.BISECT
+                    val next = Math.floorMod(vm.turnipBisectStep, steps.size)
+                    StatusLine(stringResource(R.string.turnip_bisect_next, steps[next][0], steps.size), Level.INFO)
+                }
             }
         }
     }

@@ -33,3 +33,22 @@ Java_com_dfdx047_dragonburst_data_GameLib_nativeXexImage(JNIEnv* env, jclass, js
   env->SetByteArrayRegion(out, 0, jsize(img.pe.size()), reinterpret_cast<const jbyte*>(img.pe.data()));
   return out;
 }
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_dfdx047_dragonburst_data_GameLib_nativeExtractXdbf(JNIEnv* env, jclass, jstring path) {
+  const char* p = env->GetStringUTFChars(path, nullptr);
+  FILE* f = std::fopen(p, "rb");
+  env->ReleaseStringUTFChars(path, p);
+  if (!f) return nullptr;
+  std::vector<uint8_t> xex;
+  uint8_t buf[1 << 16];
+  for (size_t n; (n = std::fread(buf, 1, sizeof(buf), f)) > 0;) xex.insert(xex.end(), buf, buf + n);
+  std::fclose(f);
+
+  const auto xdbf = dragonburst::ExtractXexXdbf(xex.data(), xex.size());
+  if (xdbf.empty()) return nullptr;
+  jbyteArray out = env->NewByteArray(jsize(xdbf.size()));
+  if (!out) return nullptr;
+  env->SetByteArrayRegion(out, 0, jsize(xdbf.size()), reinterpret_cast<const jbyte*>(xdbf.data()));
+  return out;
+}

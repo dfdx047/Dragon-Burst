@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
@@ -54,6 +55,7 @@ enum class MoreSection(
     @StringRes val subtitle: Int,
     val icon: ImageVector,
 ) {
+    ACHIEVEMENTS(R.string.tab_achievements, R.string.more_achievements_sub, Icons.Filled.EmojiEvents),
     GAME(R.string.tab_game, R.string.more_game_sub, Icons.Filled.SportsMartialArts),
     MODS(R.string.tab_mods, R.string.more_mods_sub, Icons.Filled.Extension),
     TEXTURES(R.string.tab_textures, R.string.more_textures_sub, Icons.Filled.Texture),
@@ -88,6 +90,7 @@ fun MoreScreen(
             HorizontalDivider()
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (section) {
+                    MoreSection.ACHIEVEMENTS -> AchievementsScreen(vm)
                     MoreSection.GAME -> GameScreen(vm)
                     MoreSection.MODS -> ModsScreen(vm)
                     MoreSection.TEXTURES -> TexturesScreen(vm)
@@ -117,6 +120,11 @@ fun MoreScreen(
         }
         MoreSection.entries.forEach { item ->
             val badge = when (item) {
+                MoreSection.ACHIEVEMENTS -> if (vm.achievements.totalCount > 0) {
+                    "${vm.achievements.unlockedCount}/${vm.achievements.totalCount}"
+                } else {
+                    null
+                }
                 MoreSection.ABOUT -> if (vm.updateState == UpdateState.AVAILABLE) {
                     "v${vm.updateInfo?.version ?: ""}"
                 } else {
@@ -127,7 +135,8 @@ fun MoreScreen(
             MoreHubItem(
                 section = item,
                 badge = badge,
-                badgeHighlight = item == MoreSection.ABOUT && vm.updateState == UpdateState.AVAILABLE,
+                badgeHighlight = (item == MoreSection.ABOUT && vm.updateState == UpdateState.AVAILABLE) ||
+                    (item == MoreSection.ACHIEVEMENTS && vm.achievements.unlockedCount > 0),
                 onClick = { onSelect(item) },
             )
         }

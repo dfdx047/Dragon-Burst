@@ -356,7 +356,7 @@
     <string name="settings_clear_1x">Fast screen clear</string>
     <string name="settings_clear_1x_sub">Clears the game\'s buffers at 1x and scales them (less GPU work at 2x/3x). Turn off if the edges of the image flicker.</string>
     <string name="perf_frame_rate">Frame rate</string>
-    <string name="perf_frame_rate_sub">Burst Limit is a 30 FPS game; 60 FPS is the PC version patch (twice the GPU work). Mali GPUs: use 30.</string>
+    <string name="perf_frame_rate_sub">Burst Limit was built for 30 FPS; 60 FPS is the PC port patch (twice the GPU work), and 120 FPS (native) is available on 120 Hz screens. To double 30→60 or 60→120 FPS with less GPU cost, use ZeroFG below.</string>
     <string name="fx_glow">Glow blur</string>
     <string name="fx_glow_sub">Soft glow; above 1x it makes a halo around the characters.</string>
     <string name="fx_motion_blur">Motion blur</string>
@@ -405,9 +405,7 @@
     <string name="debug_capture_title">Frame capture</string>
     <string name="debug_capture_text">In the game, open the menu (Back + Start or the pause button) → System → Capture frames. The next frames are saved and go into Export logs.</string>
     <string name="perf_fps_120_native">120 (native)</string>
-    <string name="perf_fps_120_interp">120 (interpolated)</string>
-    <string name="perf_fps_120_native_note">Experimental. The game itself runs at 120: its logic follows real time, like the PC version (which offers 120 and 144), so it keeps its normal speed, but the GPU has to draw each frame in under 8.3 ms (Snapdragon 8 Gen 2 or newer at 720p). Cutscenes and online were not checked at 120. If it can\'t hold 120, use the interpolated mode.</string>
-    <string name="perf_fps_120_interp_note">The game runs at 60 and a generated frame is shown between each two real ones (motion estimation on the GPU, about 1-3 ms per frame). Adds one frame of latency (about 8 ms). Fast moves can show small artifacts at the edges of the characters; the HUD stays sharp.</string>
+    <string name="perf_fps_120_native_note">Experimental. The game itself runs at 120 FPS: its logic follows real time, like the PC version, so it keeps its normal speed, but the GPU must render each frame in under 8.3 ms (Snapdragon 8 Gen 2 / 8 Elite). If it can\'t hold 120, use 60 FPS with ZeroFG.</string>
     <string name="perf_fps_120_unavailable">120 FPS needs a 120 Hz screen; this one goes up to %1$d Hz.</string>
     <string name="perf_fps_120_fallback">This configuration asks for 120 FPS, but this screen can\'t show it: the game will present at 60 Hz. Pick 30 or 60.</string>
     <string name="preset_title">Graphics preset</string>
@@ -424,19 +422,19 @@
     <string name="perf_resolution_low">Below 720p: less sharp, but the GPU draws only %1$d%% of the pixels. AMD FSR 1 (Image) helps the sharpness.</string>
     <string name="perf_resolution_high">Above 720p the native renderer steps turn off (direct final image, linear depth, contour and glow by compute, passes straight into textures) and the GPU draws %1$dx the pixels.</string>
     <string name="preset_minimum">Minimum</string>
-    <string name="preset_minimum_desc">480p, no effects, 30 FPS</string>
-    <string name="preset_light_desc">540p, no effects, 30 FPS, AMD FSR 1 to the screen</string>
-    <string name="preset_balanced_desc">720p, depth of field and glow, 60 FPS</string>
-    <string name="preset_high_desc">720p, all effects, 60 FPS, AMD FSR 1 to the screen</string>
-    <string name="preset_ultra_desc">2K (1440p), depth of field and motion blur, 60 FPS. Glow and soft filter off (made for 720p)</string>
+    <string name="preset_minimum_desc">480p · 30 FPS · no effects · ZeroFG Off</string>
+    <string name="preset_light_desc">540p · 30 FPS + ZeroFG ReallyZero (60 FPS) · AMD FSR 1</string>
+    <string name="preset_balanced_desc">720p · 60 FPS · DoF &amp; Glow · Aniso 4x</string>
+    <string name="preset_high_desc">1080p · 60 FPS · DoF &amp; Motion Blur · Aniso 16x</string>
+    <string name="preset_ultra_desc">2K (1440p) · 60 FPS + ZeroFG Zero (120 FPS on 120 Hz) · Aniso 16x</string>
     <string name="preset_for">Recommended for: %1$s</string>
     <string name="preset_badge_recommended">This device</string>
     <string name="preset_badge_active">Active</string>
-    <string name="preset_minimum_socs">Helio G99, Snapdragon 4xx/6xx (Adreno 610–616), Unisoc T606/T610/T618 (Mali-G52)</string>
-    <string name="preset_light_socs">Mali-G57 MC4 (Unisoc T770 — RG Cube), Snapdragon 720G/750G/695/845, Dimensity 700–1080</string>
-    <string name="preset_balanced_socs">Snapdragon 855/865/870/888 (Retroid Pocket 5), 778G, 7 Gen 1/7+ Gen 2, Dimensity 1100/1200, Google Tensor</string>
-    <string name="preset_high_socs">Snapdragon 8 Gen 1/8+ Gen 1/8 Gen 2 (AYN Odin 2/Mini/Portal), 8s Gen 3, 7+ Gen 3, Dimensity 8100–9400, Exynos 2200/2400</string>
-    <string name="preset_ultra_socs">Snapdragon 8 Gen 3/8 Elite (AYN Odin 3)</string>
+    <string name="preset_minimum_socs">Snapdragon 665 (Mi A3, Adreno 610), Snapdragon 4xx/6xx, Helio G99, Mali-G52</string>
+    <string name="preset_light_socs">Mali-G57 MC4 (Unisoc T770 — RG Cube), Snapdragon 695/720G/750G/845, Dimensity 700–1080</string>
+    <string name="preset_balanced_socs">Snapdragon 855/865/870/888 (Retroid Pocket 5), 778G, 7 Gen 1/7+ Gen 2, Dimensity 1100–7200, Google Tensor</string>
+    <string name="preset_high_socs">Dimensity 8100–9400 (Mali-G615 — POCO X6 Pro), Snapdragon 8 Gen 1/2, 8s Gen 3, Exynos 2200/2400</string>
+    <string name="preset_ultra_socs">Snapdragon 8 Gen 3 / 8 Elite (AYN Odin 3, Adreno 830)</string>
     <string name="busy_eta">%1$s left</string>
     <string name="err_import_other_game">This disc is another game (title ID %1$s), not Dragon Ball Z: Burst Limit.</string>
     <string name="err_import_modified">This is Burst Limit USA, but its default.xex was changed (%1$s). Use a clean dump of the disc.</string>
@@ -586,4 +584,58 @@
     <string name="perf_zerofg_quality">Zero</string>
     <string name="perf_zerofg_renut_only">ZeroFG requires the Renut renderer (Vulkan 1.3).</string>
     <string name="perf_zerofg_active_note">Active: doubles 30→60 FPS (any display) or 60→120 FPS (120 Hz display).</string>
+
+    <!-- Presets detailed help (?) -->
+    <string name="preset_minimum_help">Lowest GPU load: renders at 480p and 30 FPS with all post-processing effects and ZeroFG off, bilinear scaling and default texture filtering. Ideal for entry-level Adreno 610 (Snapdragon 665 / Mi A3), Helio G99 and Mali-G52 devices.</string>
+    <string name="preset_light_help">Balanced smoothness for mid-low GPUs: renders at 540p and 30 FPS with AMD FSR 1 sharpening and ZeroFG ReallyZero enabled (generating smooth 60 FPS on Renut). Heavy post-processing stays off.</string>
+    <string name="preset_balanced_help">Console-native 720p at 60 FPS with Depth of Field, Glow blur and 4x anisotropic filtering, ZeroFG off. Tuned for Snapdragon 855–888, Dimensity 1100–7200 and Google Tensor.</string>
+    <string name="preset_high_help">Full HD 1080p at 60 FPS with Depth of Field, Motion Blur and 16x anisotropic filtering (Glow and Soft Filter stay off because they blur above 720p). Validated on Mali-G615 (POCO X6 Pro), Snapdragon 8 Gen 1/2 and Exynos 2200/2400.</string>
+    <string name="preset_ultra_help">Crisp 2K (1440p) at 60 FPS with ZeroFG Zero (reaching 120 FPS on 120 Hz screens), Depth of Field, Motion Blur and 16x anisotropic filtering. Built for Snapdragon 8 Gen 3 and 8 Elite (AYN Odin 3).</string>
+
+    <!-- Drivers revamp (PanVK + RADV + auto-apply) -->
+    <string name="drivers_mali_hint">Arm Mali GPU detected: the system driver works out of the box with Renut. Experimental PanVK (Mesa) community drivers are available below for testing.</string>
+    <string name="drivers_xclipse_hint">Samsung Xclipse (AMD RDNA) GPU detected: the system driver works out of the box, and experimental RADV community drivers are listed below.</string>
+    <string name="drivers_unknown_gpu">Unrecognized GPU: the system Vulkan driver is recommended. You can still browse community repositories or import a .zip / .so driver manually.</string>
+    <string name="drivers_auto_apply_help">Downloading or importing any driver activates it automatically right away—no extra click required. You can switch back to the system driver at any time.</string>
+    <string name="drivers_family_title">Driver family</string>
+    <string name="drivers_family_turnip">Turnip (Adreno)</string>
+    <string name="drivers_family_panvk">PanVK (Mali)</string>
+    <string name="drivers_family_radv">RADV (Xclipse)</string>
+    <string name="drivers_family_recommended">%1$s · Compatible</string>
+    <string name="drivers_family_mismatch">Warning: this driver family is built for a different GPU vendor than the one detected on this device. Loading an incompatible driver will fall back to the system driver.</string>
+    <string name="drivers_experimental_family_note">PanVK and RADV for Android are experimental community drivers. If the game fails to start, Dragon Burst automatically reverts to the system driver.</string>
+    <string name="msg_driver_installed_active">Driver installed and now active: %1$s</string>
+
+    <!-- Auto-Updater trilingual dialog & notifications -->
+    <string name="update_version_transition">v%1$s → v%2$s</string>
+    <string name="update_download_install">Download and Update</string>
+    <string name="update_downloading_progress">Downloading… %1$s %2$s</string>
+    <string name="update_notif_channel_name">App updates</string>
+    <string name="update_notif_channel_desc">Alerts when a new version of Dragon Burst is released on GitHub.</string>
+    <string name="update_notif_title">Dragon Burst v%1$s available</string>
+    <string name="update_notif_body">Update from v%1$s to v%2$s. Tap to read what\'s new and install.</string>
+
+    <!-- Achievements -->
+    <string name="tab_achievements">Achievements</string>
+    <string name="more_achievements_sub">Xbox 360 achievements, progress bar and Gamerscore</string>
+    <string name="ach_title">Achievements</string>
+    <string name="ach_subtitle">Xbox 360 title achievements read from your default.xex</string>
+    <string name="ach_import_first">Import the game first (Home tab) to load the achievements from default.xex.</string>
+    <string name="ach_progress_line">%1$d / %2$d unlocked · %3$d%% · %4$d / %5$d G</string>
+    <string name="ach_view_all">View all achievements</string>
+    <string name="ach_tier_gold_count">Gold: %1$d</string>
+    <string name="ach_tier_silver_count">Silver: %1$d</string>
+    <string name="ach_tier_bronze_count">Bronze: %1$d</string>
+    <string name="ach_filter_all">All (%1$d)</string>
+    <string name="ach_filter_unlocked">Unlocked (%1$d)</string>
+    <string name="ach_filter_locked">Locked (%1$d)</string>
+    <string name="ach_none_unlocked">No achievements unlocked yet. Play a battle or Z Chronicles chapter to earn your first one!</string>
+    <string name="ach_all_unlocked">Every achievement unlocked! Congratulations!</string>
+    <string name="ach_empty">No achievements found in default.xex.</string>
+    <string name="ach_unlocked_at">Unlocked on %1$s</string>
+    <string name="ach_unlocked_badge">Unlocked</string>
+    <string name="ach_locked_badge">Locked</string>
+    <string name="ach_toast_header">ACHIEVEMENT UNLOCKED</string>
+    <string name="ach_toast_platinum_header">ALL ACHIEVEMENTS UNLOCKED</string>
+    <string name="ach_platinum_title">Platinum Trophy</string>
 </resources>
