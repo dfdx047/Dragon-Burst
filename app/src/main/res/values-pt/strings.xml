@@ -512,9 +512,9 @@
     <string name="menu_fps_detail_sub">Completo: FPS do jogo e da tela, tempo de frame, ms da GPU e da thread principal, 1% low e gráfico.</string>
     <string name="menu_fps_detail_simple">Só o FPS do jogo</string>
     <string name="menu_fps_detail_full">Completo</string>
-    <string name="aspect_widescreen_off">Widescreen: indisponível (%1$s)</string>
-    <string name="aspect_widescreen">Widescreen</string>
-    <string name="aspect_widescreen_sub">Mais da cena aos lados, o HUD na forma certa com as barras de vida nas pontas</string>
+    <string name="aspect_widescreen_off">Ultrawide: indisponível (%1$s)</string>
+    <string name="aspect_widescreen">Ultrawide</string>
+    <string name="aspect_widescreen_sub">Campo de visão ampliado com o HUD na proporção certa</string>
     <string name="aspect_widescreen_why_screen">esta tela já é 16:9</string>
     <string name="aspect_widescreen_why_renderer">só com o renderizador Renut</string>
     <string name="gpu_first_device">Este aparelho: %1$s</string>
@@ -546,7 +546,7 @@
     <string name="perf_renderer_uses_xenia">Este aparelho arranca no Xenia (o Renut só é escolhido sozinho nas Adreno e nas Mali da classe da G57).</string>
     <string name="perf_renderer_now_renut">Agora: Renut. Mudanças valem no próximo arranque.</string>
     <string name="perf_renderer_now_xenia">Agora: Xenia. Mudanças valem no próximo arranque.</string>
-    <string name="perf_resolution_renut">O Renut desenha qualquer destas alturas, 1080p incluído, e muda-a no menu do jogo sem reiniciar.</string>
+    <string name="perf_resolution_renut">O Renut desenha em Tela, 360p, 480p, 540p, 720p, 900p, 1080p, 2K e 4K, com troca ao vivo no menu do jogo sem reiniciar.</string>
     <string name="renut_crash_title">O jogo fechou</string>
     <string name="renut_crash_text">O jogo fechou. Envie os logs para corrigirmos: Exportar logs guarda-os em Download/, e as issues são onde os mandar.</string>
     <string name="renut_crash_reason">O driver não tem o que o Renut precisa: %1$s.</string>
@@ -558,4 +558,31 @@
     <string name="renut_crash_turnip_failed">O driver Vulkan alternativo (Turnip) selecionado falhou ao carregar nesta versão do Android e voltou ao driver do sistema. Tente outra versão do Turnip na aba Drivers.</string>
     <string name="renut_crash_ask_unsupported">O driver ativo não suporta o Renut. Usar o modo emulado (Xenia) por agora? Você pode voltar em Desempenho > Renderizador.</string>
     <string name="renut_crash_open_drivers">Abrir Drivers</string>
+
+    <string name="tab_more">Mais</string>
+    <string name="more_hub_title">Mais opções</string>
+    <string name="more_hub_sub">Opções do jogo, mods, texturas, depuração, launcher e comunidade</string>
+    <string name="more_game_sub">Opções do port de PC (carregar Ki, formas, Drama Pieces, atraso de entrada)</string>
+    <string name="more_mods_sub">Instalar, ativar e ordenar mods do jogo</string>
+    <string name="more_textures_sub">Packs de texturas HD e extração de texturas</string>
+    <string name="more_debug_sub">Logs, diagnósticos de GPU e opções experimentais</string>
+    <string name="more_settings_sub">Tema, idioma, orientação e comportamento da launcher</string>
+    <string name="more_about_sub">Versão, atualizações, GitHub, Discord, YouTube e Ko-fi</string>
+    <string name="got_it">Entendi</string>
+
+    <string name="perf_renderer_short">Vulkan nativo (Renut) ou GPU emulada (Xenia)</string>
+    <string name="perf_fps_short">Taxa de quadros alvo do jogo</string>
+    <string name="perf_res_short">Altura de renderização interna (360p até 4K)</string>
+    <string name="perf_aspect_short">16:9, Esticar ou Ultrawide (Renut)</string>
+    <string name="perf_aspect_long">Original 16:9: mantém a proporção exata de 16:9 com barras laterais.\n\nEsticar: preenche toda a tela.\n\nUltrawide (apenas Renut, telas mais largas que 16:9): amplia a visão lateral da câmera mantendo o HUD e as barras de vida na proporção correta nas pontas.</string>
+    <string name="perf_filter_short">Filtro final de nitidez e escala na tela</string>
+    <string name="perf_effects_short">Ativa ou desativa efeitos pesados de pós-processamento</string>
+
+    <string name="perf_zerofg">ZeroFG v1.3.0 (Geração de Quadros)</string>
+    <string name="perf_zerofg_short">Geração de quadros por fluxo óptico com proteção de HUD</string>
+    <string name="perf_zerofg_long">O ZeroFG v1.3.0 gera quadros intermediários por fluxo óptico em Vulkan 1.3 (HUD S.H.I.E.L.D., Motion R.A.N.G.E., Clean S.C.O.U.T.), dobrando 30 FPS para 60 FPS ou 60 FPS para 120 FPS em telas de 120 Hz.\n\nDesligado: renderização nativa sem custo extra.\nReallyZero: motor rápido otimizado para Arm Mali e Adreno intermediários.\nZero: motor de máxima qualidade por camadas para GPUs potentes (com guarda de preempção para Adreno 8xx/Turnip).</string>
+    <string name="perf_zerofg_fast">ReallyZero</string>
+    <string name="perf_zerofg_quality">Zero</string>
+    <string name="perf_zerofg_renut_only">O ZeroFG exige o renderizador Renut (Vulkan 1.3).</string>
+    <string name="perf_zerofg_active_note">Ativo: dobra 30→60 FPS (qualquer tela) ou 60→120 FPS (tela 120 Hz).</string>
 </resources>

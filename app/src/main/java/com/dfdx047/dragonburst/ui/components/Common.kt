@@ -1,21 +1,31 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 
 package com.dfdx047.dragonburst.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -24,12 +34,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -38,12 +47,89 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.dfdx047.dragonburst.R
 import com.dfdx047.dragonburst.ui.theme.DfColors
+
+/** Botao discreto de interrogacao (?) ao lado do titulo para abrir a explicacao completa. */
+@Composable
+fun HelpButton(title: String, detail: String) {
+    var open by remember { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .padding(start = 6.dp)
+            .size(22.dp)
+            .clip(CircleShape)
+            .background(scheme.surfaceContainerHighest)
+            .border(1.dp, scheme.outline.copy(alpha = 0.6f), CircleShape)
+            .clickable(role = Role.Button) { open = true },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "?",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+            color = scheme.primary,
+        )
+    }
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(title, style = MaterialTheme.typography.titleMedium) },
+            text = {
+                Text(
+                    detail,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState()),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { open = false }) {
+                    Text(stringResource(R.string.got_it))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+fun SettingTitleRow(
+    title: String,
+    subtitle: String? = null,
+    helpLong: String? = null,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (!helpLong.isNullOrBlank()) {
+                HelpButton(title, helpLong)
+            }
+        }
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
 
 @Composable
 fun SectionCard(
@@ -51,13 +137,14 @@ fun SectionCard(
     icon: ImageVector? = null,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    helpLong: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -78,8 +165,17 @@ fun SectionCard(
                     Spacer(Modifier.width(12.dp))
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium)
-                    if (subtitle != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (!helpLong.isNullOrBlank()) {
+                            HelpButton(title, helpLong)
+                        }
+                    }
+                    if (!subtitle.isNullOrBlank()) {
                         Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -90,14 +186,21 @@ fun SectionCard(
 }
 
 @Composable
-fun SettingSwitch(title: String, subtitle: String? = null, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+fun SettingSwitch(
+    title: String,
+    subtitle: String? = null,
+    checked: Boolean,
+    enabled: Boolean = true,
+    helpLong: String? = null,
+    onChange: (Boolean) -> Unit,
+) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            if (subtitle != null) {
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+        SettingTitleRow(
+            title = title,
+            subtitle = subtitle,
+            helpLong = helpLong,
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+        )
         Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
 }
@@ -112,6 +215,7 @@ fun SettingSlider(
     range: ClosedFloatingPointRange<Float>,
     steps: Int = 0,
     subtitle: String? = null,
+    helpLong: String? = null,
     label: (Float) -> String,
     onChange: (Float) -> Unit,
 ) {
@@ -120,11 +224,13 @@ fun SettingSlider(
     val shown = if (dragging) local else value
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            SettingTitleRow(
+                title = title,
+                subtitle = subtitle,
+                helpLong = helpLong,
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+            )
             Text(label(shown), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        }
-        if (subtitle != null) {
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Slider(
             value = shown,
@@ -142,22 +248,58 @@ fun SettingSlider(
     }
 }
 
-/** Escolha entre poucas opcoes (botoes segmentados). */
+/**
+ * Escolha responsiva em chips (FlowRow): nunca corta texto com "..." em telas estreitas ou listas longas
+ * (ex.: grade completa de resolucoes 360p-4K ou modos de FPS).
+ */
 @Composable
-fun <T> SettingSegmented(title: String, options: List<Pair<T, String>>, selected: T, subtitle: String? = null, onSelect: (T) -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
-        if (subtitle != null) {
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            options.forEachIndexed { i, (value, label) ->
-                SegmentedButton(
-                    selected = value == selected,
-                    onClick = { onSelect(value) },
-                    shape = SegmentedButtonDefaults.itemShape(index = i, count = options.size),
+fun <T> SettingSegmented(
+    title: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    subtitle: String? = null,
+    helpLong: String? = null,
+    enabled: Boolean = true,
+    onSelect: (T) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingTitleRow(title = title, subtitle = subtitle, helpLong = helpLong)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            options.forEach { (value, label) ->
+                val isSelected = value == selected
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = when {
+                        isSelected -> scheme.primaryContainer
+                        else -> scheme.surfaceContainerHigh
+                    },
+                    border = BorderStroke(
+                        width = if (isSelected) 1.5.dp else 1.dp,
+                        color = if (isSelected) scheme.primary else scheme.outlineVariant,
+                    ),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(enabled = enabled) { onSelect(value) },
                 ) {
-                    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        color = when {
+                            !enabled -> scheme.onSurface.copy(alpha = 0.38f)
+                            isSelected -> scheme.onPrimaryContainer
+                            else -> scheme.onSurface
+                        },
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                    )
                 }
             }
         }
@@ -166,18 +308,29 @@ fun <T> SettingSegmented(title: String, options: List<Pair<T, String>>, selected
 
 /** Escolha numa lista maior (menu). */
 @Composable
-fun <T> SettingDropdown(title: String, options: List<Pair<T, String>>, selected: T, subtitle: String? = null, onSelect: (T) -> Unit) {
+fun <T> SettingDropdown(
+    title: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    subtitle: String? = null,
+    helpLong: String? = null,
+    onSelect: (T) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            if (subtitle != null) {
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+        SettingTitleRow(
+            title = title,
+            subtitle = subtitle,
+            helpLong = helpLong,
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+        )
         Box {
             OutlinedButton(onClick = { open = true }) {
-                Text(options.firstOrNull { it.first == selected }?.second ?: "-", maxLines = 1)
+                Text(
+                    options.firstOrNull { it.first == selected }?.second ?: "-",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Icon(Icons.Filled.ArrowDropDown, null)
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {

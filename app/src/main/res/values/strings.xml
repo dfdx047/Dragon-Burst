@@ -171,7 +171,7 @@
     <string name="settings_aspect">Aspect ratio</string>
     <string name="settings_aspect_mode">Image</string>
     <string name="aspect_original">Original 16:9</string>
-    <string name="aspect_stretch">Stretch to fill</string>
+    <string name="aspect_stretch">Stretch</string>
     <string name="settings_game">Game</string>
     <string name="settings_online">Online</string>
     <string name="settings_online_sub">Online Battle > Player Match, as in the PC version. Both players need the same Dragon Burst version.</string>
@@ -513,9 +513,9 @@
     <string name="menu_fps_detail_sub">Full: game and screen FPS, frame time, GPU and main thread ms, 1% low and graph.</string>
     <string name="menu_fps_detail_simple">Game FPS only</string>
     <string name="menu_fps_detail_full">Full</string>
-    <string name="aspect_widescreen_off">Widescreen: unavailable (%1$s)</string>
-    <string name="aspect_widescreen">Widescreen</string>
-    <string name="aspect_widescreen_sub">More of the scene at the sides, the HUD kept in shape with the life bars at the edges</string>
+    <string name="aspect_widescreen_off">Ultrawide: unavailable (%1$s)</string>
+    <string name="aspect_widescreen">Ultrawide</string>
+    <string name="aspect_widescreen_sub">Wider field of view with HUD kept in proportion</string>
     <string name="aspect_widescreen_why_screen">this screen is already 16:9</string>
     <string name="aspect_widescreen_why_renderer">only with the Renut renderer</string>
     <string name="gpu_first_device">This device: %1$s</string>
@@ -547,7 +547,7 @@
     <string name="perf_renderer_uses_xenia">This device starts in Xenia (Renut is only chosen automatically on Adreno and Mali-G57 class GPUs).</string>
     <string name="perf_renderer_now_renut">Now: Renut. Changes apply at the next start.</string>
     <string name="perf_renderer_now_xenia">Now: Xenia. Changes apply at the next start.</string>
-    <string name="perf_resolution_renut">Renut draws any of these heights, 1080p included, and changes it in the game menu without restarting.</string>
+    <string name="perf_resolution_renut">Renut supports Screen and 360p, 480p, 540p, 720p, 900p, 1080p, 2K and 4K, hot-swappable in-game without restarting.</string>
     <string name="renut_crash_title">The game closed</string>
     <string name="renut_crash_text">The game closed. Send us the logs so we can fix it: Export logs saves them to Download/, and the issues page is where to post them.</string>
     <string name="renut_crash_reason">The driver lacks what the Renut needs: %1$s.</string>
@@ -559,4 +559,31 @@
     <string name="renut_crash_turnip_failed">The selected custom Vulkan driver (Turnip) failed to load on this Android version and fell back to the system driver. Try another Turnip build in Drivers.</string>
     <string name="renut_crash_ask_unsupported">The active driver does not support the Renut. Use the emulated mode (Xenia) for now? You can switch back in Performance > Renderer.</string>
     <string name="renut_crash_open_drivers">Open Drivers</string>
+
+    <string name="tab_more">More</string>
+    <string name="more_hub_title">More options</string>
+    <string name="more_hub_sub">Game options, mods, textures, debug, launcher and community</string>
+    <string name="more_game_sub">PC port gameplay options (Ki charge, forms, Drama Pieces, input delay)</string>
+    <string name="more_mods_sub">Install, enable and reorder game mods</string>
+    <string name="more_textures_sub">HD texture packs and texture dump</string>
+    <string name="more_debug_sub">Logs, GPU diagnostics and experimental renderer flags</string>
+    <string name="more_settings_sub">Launcher theme, language, orientation and behavior</string>
+    <string name="more_about_sub">Version, updates, GitHub, Discord, YouTube and Ko-fi</string>
+    <string name="got_it">Got it</string>
+
+    <string name="perf_renderer_short">Native Vulkan (Renut) or emulated GPU (Xenia)</string>
+    <string name="perf_fps_short">Target gameplay frame rate</string>
+    <string name="perf_res_short">Internal render height (360p to 4K)</string>
+    <string name="perf_aspect_short">16:9, Stretch or Ultrawide (Renut)</string>
+    <string name="perf_aspect_long">Original 16:9: keeps exact 16:9 proportions with side bars.\n\nStretch: fills the whole display.\n\nUltrawide (Renut only, displays wider than 16:9): expands the horizontal camera view while keeping HUD elements and health bars properly proportioned at the edges.</string>
+    <string name="perf_filter_short">Final screen upscaling and sharpening filter</string>
+    <string name="perf_effects_short">Toggle heavy post-processing passes</string>
+
+    <string name="perf_zerofg">ZeroFG v1.3.0 (Frame Gen)</string>
+    <string name="perf_zerofg_short">Optical-flow frame generation with HUD protection</string>
+    <string name="perf_zerofg_long">ZeroFG v1.3.0 generates smooth intermediate frames using Vulkan 1.3 optical flow (HUD S.H.I.E.L.D., Motion R.A.N.G.E., Clean S.C.O.U.T.), doubling 30 FPS to 60 FPS or 60 FPS to 120 FPS on 120 Hz screens.\n\nOff: native rendering with zero overhead.\nReallyZero: fast engine tuned for Arm Mali and mid-range Adreno.\nZero: highest-quality layered engine for flagship GPUs (includes Adreno 8xx/Turnip preemption guard).</string>
+    <string name="perf_zerofg_fast">ReallyZero</string>
+    <string name="perf_zerofg_quality">Zero</string>
+    <string name="perf_zerofg_renut_only">ZeroFG requires the Renut renderer (Vulkan 1.3).</string>
+    <string name="perf_zerofg_active_note">Active: doubles 30→60 FPS (any display) or 60→120 FPS (120 Hz display).</string>
 </resources>

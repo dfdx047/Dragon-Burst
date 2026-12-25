@@ -26,6 +26,8 @@ data class GameConfig(
     // Com frameRate 120: o jogo a 60 e um quadro gerado entre cada dois (patch 0092,
     // dbz3_frame_interpolation) em vez do jogo a 120. Ver FrameMode.
     val frameInterpolation: Boolean = false,
+    // ZeroFG v1.3.0 (renut/0136): geracao de quadros por fluxo optico (off | reallyzero | zero).
+    val zeroFgMode: String = "off",
     val frameskip: Boolean = false,           // dbz3_frameskip: jogo a 60, desenha 1 em 2 (patch 0023)
     val showFps: Boolean = false,             // debug_overlay
     val fpsDetail: String = "full",           // debug_overlay_detail full|simple (SDK 0185)
@@ -84,7 +86,9 @@ data class GameConfig(
 ) {
     /** O jogo arranca no Renut com estas opcoes. */
     val useRenut: Boolean get() = renderer != "xenos"
-    /** Widescreen em uso: so no Renut (no Xenia em Vulkan o HUD nao e reposto, SDK 0186 so traz a projecao). */
+    /** ZeroFG v1.3.0 ativo (so no Renut com Vulkan 1.3). */
+    val zeroFgOn: Boolean get() = useRenut && zeroFgMode in ZEROFG_ACTIVE
+    /** Ultrawide em uso: so no Renut (no Xenia em Vulkan o HUD nao e reposto, SDK 0186 so traz a projecao). */
     val wideOn: Boolean get() = widescreen && useRenut
     /** A imagem fica 16:9 com barras (a "Resolucao da tela" mede a altura dela). */
     val fitLetterbox: Boolean get() = letterbox && !wideOn
@@ -138,6 +142,8 @@ data class GameConfig(
         // 120 interpolado: o jogo fica a 60 e o presenter mostra 120 (0092).
         "frame_rate" to if (frameMode == FrameMode.FPS120_INTERP) "60" else frameRate.toString(),
         "dbz3_frame_interpolation" to (frameMode == FrameMode.FPS120_INTERP),
+        // ZeroFG v1.3.0 (renut/0136): off, reallyzero (rapido) ou zero (qualidade por camadas).
+        "swordman_zerofg_mode" to if (useRenut && zeroFgMode in ZEROFG_MODES) zeroFgMode else "off",
         // Qualidade 2 (vetores dos blocos vizinhos, bordas melhores) nas GPUs das predefinicoes
         // Alto/Ultra; 1 nas outras (~2-3 ms numa Adreno 650 a 720p).
         "dbz3_frame_interpolation_quality" to interpolationQuality,
@@ -230,6 +236,8 @@ data class GameConfig(
         val BUTTON_ICONS = listOf("auto", "xbox", "playstation", "switch")
         val INPUT_DELAYS = listOf("2", "3", "4", "5", "6", "8", "off")
         val RENDERERS = listOf("auto", "renut", "xenos")
+        val ZEROFG_MODES = listOf("off", "reallyzero", "zero")
+        val ZEROFG_ACTIVE = setOf("reallyzero", "zero")
         const val MAX_RESOLUTION_SCALE = 3
 
         /** dbz3_frame_interpolation_quality para este aparelho (2 nas GPUs de Alto/Ultra). */
@@ -261,13 +269,15 @@ data class GameConfig(
                 is TomlLite.Value.Dbl -> v.v
                 else -> def
             }
+            val resChoice = str("swordman_resolution_choice", "")
+            val renutH = int("sa2_render_height_handheld", 0)
             return GameConfig(
-                resolution = if (str("swordman_resolution_choice", "") == "screen") InternalResolution.SCREEN
-                else if (int("sa2_render_height_handheld", 0) == 1080) InternalResolution.P1080
-                else InternalResolution.from(
-                    int("draw_resolution_scale_x", 1),
-                    int("draw_resolution_percent", 100),
-                ),
+                resolution = InternalResolution.fromChoice(resChoice)
+                    ?: InternalResolution.fromHeight(renutH)
+                    ?: InternalResolution.from(
+                        int("draw_resolution_scale_x", 1),
+                        int("draw_resolution_percent", 100),
+                    ),
                 // fsr2/fsr3/dlss vindos do PC caem para o FSR 1, que funciona no Vulkan.
                 presentEffect = str("present_effect", d.presentEffect).let { if (it in EFFECTS) it else "fsr" },
                 fsrQuality = str("present_fsr_quality_mode", d.fsrQuality).let { if (it in FSR_QUALITY) it else "auto" },
@@ -287,6 +297,7 @@ data class GameConfig(
                 },
                 frameInterpolation = int("frame_rate", d.frameRate) in 31..99 &&
                     bool("dbz3_frame_interpolation", false),
+                zeroFgMode = str("swordman_zerofg_mode", d.zeroFgMode).let { if (it in ZEROFG_MODES) it else "off" },
                 frameskip = int("dbz3_frameskip", 0) > 0,
                 showFps = bool("debug_overlay", d.showFps),
                 fpsDetail = str("debug_overlay_detail", d.fpsDetail).takeIf { it == "simple" } ?: "full",
@@ -392,25 +403,52 @@ fun FrameMode.cvars(): Map<String, String> = mapOf(
  * targets ficam com o tamanho de 1x e 150% nao cabe neles).
  */
 enum class InternalResolution(val scale: Int, val percent: Int, val label: String, val height: Int) {
-    // "Resolucao da tela" (28/10): a altura que a imagem ocupa na tela (ScreenFit; RG Cube, 720x720 a 16:9: 405p).
-    // percent e height aqui sao os de 720p; os reais vem de GameConfig.renutHeight / drawPercent.
+    // "Resolucao da tela": a altura que a imagem ocupa na tela (ScreenFit).
     SCREEN(1, 100, "screen", 720),
+    P360(1, 50, "360p", 360),
     P480(1, 67, "480p", 480),
     P540(1, 75, "540p", 540),
     P720(1, 100, "720p", 720),
-    // So no Renut (sa2_render_height_handheld = 1080, escala 3/2); o Xenia so faz escalas inteiras (fica 2K).
+    P900(2, 63, "900p", 900),
     P1080(2, 75, "1080p", 1080),
     P1440(2, 100, "2K", 1440),
     P2160(3, 100, "4K", 2160);
 
-    /** Pixeis em relacao a 720p (0,44 em 480p, 4 em 1440p). */
-    val pixelFactor: Double get() = scale * scale * (percent / 100.0) * (percent / 100.0)
+    /** Pixeis em relacao a 720p (0,25 em 360p, 1,56 em 900p, 2,25 em 1080p, 4 em 1440p). */
+    val pixelFactor: Double get() = (height / 720.0) * (height / 720.0)
 
     companion object {
+        fun fromChoice(choice: String): InternalResolution? = when (choice.lowercase(java.util.Locale.ROOT)) {
+            "screen" -> SCREEN
+            "360p" -> P360
+            "480p" -> P480
+            "540p" -> P540
+            "720p" -> P720
+            "900p" -> P900
+            "1080p" -> P1080
+            "2k", "1440p" -> P1440
+            "4k", "2160p" -> P2160
+            else -> null
+        }
+
+        fun fromHeight(h: Int): InternalResolution? = when (h) {
+            360 -> P360
+            480 -> P480
+            540 -> P540
+            720 -> P720
+            900 -> P900
+            1080 -> P1080
+            1440 -> P1440
+            2160 -> P2160
+            else -> null
+        }
+
         fun from(scale: Int, percent: Int): InternalResolution = when {
             scale >= 3 -> P2160
+            scale == 2 && percent <= 66 -> P900
             scale == 2 && percent < 90 -> P1080
             scale == 2 -> P1440
+            percent <= 55 -> P360
             percent <= 70 -> P480
             percent < 90 -> P540
             else -> P720
@@ -432,10 +470,10 @@ object ScreenFit {
     }
 
     /**
-     * As alturas que o Renut desenha (codigos de RenderScale, render_scale.h: 1/2, 2/3, 3/4, 1, 3/2, 2, 3 de 720p; 405
-     * nao e uma delas e mexer na tabela recompila a cache de shaders): a mais perto da tela, no empate a menor.
+     * As alturas que o Renut desenha (codigos 0..7 de RenderScale: 360, 480, 540, 720, 900, 1080, 1440, 2160):
+     * escolhe a mais perto da tela, no empate a menor.
      */
-    private val RENUT_HEIGHTS = intArrayOf(360, 480, 540, 720, 1080, 1440, 2160)
+    private val RENUT_HEIGHTS = intArrayOf(360, 480, 540, 720, 900, 1080, 1440, 2160)
     fun renutHeight(letterbox: Boolean): Int {
         val fit = height(letterbox)
         return RENUT_HEIGHTS.minByOrNull { kotlin.math.abs(it - fit) * 2 + (if (it > fit) 1 else 0) } ?: 720

@@ -77,8 +77,8 @@ fun GameScreen(vm: LauncherViewModel) {
         // As novidades do Burst Limit Recompiled (README do projeto do PC).
         SectionCard(stringResource(R.string.settings_game), Icons.Filled.SportsEsports) {
             SettingSwitch(
-                stringResource(R.string.settings_ki_charge),
-                stringResource(R.string.settings_ki_charge_sub),
+                title = stringResource(R.string.settings_ki_charge),
+                helpLong = stringResource(R.string.settings_ki_charge_sub),
                 checked = c.kiCharge,
             ) { on -> vm.updateConfig { it.copy(kiCharge = on) } }
             if (c.kiCharge) {
@@ -94,28 +94,28 @@ fun GameScreen(vm: LauncherViewModel) {
                 )
             }
             SettingSwitch(
-                stringResource(R.string.settings_form_select),
-                stringResource(R.string.settings_form_select_sub),
+                title = stringResource(R.string.settings_form_select),
+                helpLong = stringResource(R.string.settings_form_select_sub),
                 checked = c.startForms,
             ) { on -> vm.updateConfig { it.copy(startForms = on) } }
             SettingSwitch(
-                stringResource(R.string.settings_story_costumes),
-                stringResource(R.string.settings_story_costumes_sub),
+                title = stringResource(R.string.settings_story_costumes),
+                helpLong = stringResource(R.string.settings_story_costumes_sub),
                 checked = c.storyCostumes,
             ) { on -> vm.updateConfig { it.copy(storyCostumes = on) } }
             SettingSwitch(
-                stringResource(R.string.settings_extra_stages),
-                stringResource(R.string.settings_extra_stages_sub),
+                title = stringResource(R.string.settings_extra_stages),
+                helpLong = stringResource(R.string.settings_extra_stages_sub),
                 checked = c.extraStages,
             ) { on -> vm.updateConfig { it.copy(extraStages = on) } }
             SettingSwitch(
-                stringResource(R.string.settings_extra_characters),
-                stringResource(R.string.settings_extra_characters_sub),
+                title = stringResource(R.string.settings_extra_characters),
+                helpLong = stringResource(R.string.settings_extra_characters_sub),
                 checked = c.extraCharacters,
             ) { on -> vm.updateConfig { it.copy(extraCharacters = on) } }
             SettingSegmented(
                 title = stringResource(R.string.settings_offline_delay),
-                subtitle = stringResource(R.string.settings_offline_delay_sub),
+                helpLong = stringResource(R.string.settings_offline_delay_sub),
                 options = listOf(
                     "reduced" to stringResource(R.string.input_delay_reduced),
                     "original" to stringResource(R.string.input_delay_original),
@@ -124,13 +124,13 @@ fun GameScreen(vm: LauncherViewModel) {
                 onSelect = { v -> vm.updateConfig { it.copy(inputDelay = v) } },
             )
             SettingSwitch(
-                stringResource(R.string.settings_drama),
-                stringResource(R.string.settings_drama_sub),
+                title = stringResource(R.string.settings_drama),
+                helpLong = stringResource(R.string.settings_drama_sub),
                 checked = c.dramaPieces,
             ) { on -> vm.updateConfig { it.copy(dramaPieces = on) } }
             SettingDropdown(
                 title = stringResource(R.string.settings_button_icons),
-                subtitle = stringResource(R.string.settings_button_icons_sub),
+                helpLong = stringResource(R.string.settings_button_icons_sub),
                 options = listOf(
                     "auto" to stringResource(R.string.icons_auto),
                     "xbox" to "Xbox",
@@ -141,13 +141,13 @@ fun GameScreen(vm: LauncherViewModel) {
                 onSelect = { v -> vm.updateConfig { it.copy(buttonIcons = v) } },
             )
             SettingSwitch(
-                stringResource(R.string.settings_menu_sounds),
-                stringResource(R.string.settings_menu_sounds_sub),
+                title = stringResource(R.string.settings_menu_sounds),
+                helpLong = stringResource(R.string.settings_menu_sounds_sub),
                 checked = c.menuSounds,
             ) { on -> vm.updateConfig { it.copy(menuSounds = on) } }
             SettingSwitch(
-                stringResource(R.string.settings_online_branding),
-                stringResource(R.string.settings_online_branding_sub),
+                title = stringResource(R.string.settings_online_branding),
+                helpLong = stringResource(R.string.settings_online_branding_sub),
                 checked = c.onlineBranding,
             ) { on -> vm.updateConfig { it.copy(onlineBranding = on) } }
         }

@@ -63,11 +63,12 @@ object DisplayRates {
         return null
     }
 
-    /** Taxa de saida que a config pede (120 nos dois modos de 120 FPS, senao 60). */
+    /** Taxa de saida que a config pede (120 nos modos 120 FPS ou ZeroFG a 60 FPS em telas 120 Hz, senao 60). */
     @JvmStatic
     fun wantedHz(context: Context): Int = try {
         AppPaths.init(context)
-        GameConfig.load().frameMode.outputHz
+        val c = GameConfig.load()
+        if (c.frameMode.outputHz >= 120 || (c.zeroFgOn && c.frameRate >= 60 && supports120(context))) 120 else 60
     } catch (e: Exception) {
         60
     }

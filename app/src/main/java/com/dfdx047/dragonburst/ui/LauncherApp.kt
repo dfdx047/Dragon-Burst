@@ -25,16 +25,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.SportsMartialArts
 import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Texture
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -72,16 +67,12 @@ import com.dfdx047.dragonburst.data.GpuAdvice
 import com.dfdx047.dragonburst.data.GraphicsPreset
 import com.dfdx047.dragonburst.data.recommendedPreset
 import com.dfdx047.dragonburst.data.withPreset
-import com.dfdx047.dragonburst.ui.screens.AboutScreen
 import com.dfdx047.dragonburst.ui.screens.ControlsScreen
-import com.dfdx047.dragonburst.ui.screens.DebugScreen
-import com.dfdx047.dragonburst.ui.screens.GameScreen
 import com.dfdx047.dragonburst.ui.screens.DriversScreen
 import com.dfdx047.dragonburst.ui.screens.HomeScreen
-import com.dfdx047.dragonburst.ui.screens.ModsScreen
+import com.dfdx047.dragonburst.ui.screens.MoreScreen
+import com.dfdx047.dragonburst.ui.screens.MoreSection
 import com.dfdx047.dragonburst.ui.screens.PerformanceScreen
-import com.dfdx047.dragonburst.ui.screens.SettingsScreen
-import com.dfdx047.dragonburst.ui.screens.TexturesScreen
 import com.dfdx047.dragonburst.ui.theme.DfColors
 import com.dfdx047.dragonburst.ui.theme.LogoStyle
 import com.dfdx047.dragonburst.ui.components.gradientText
@@ -90,20 +81,24 @@ enum class LauncherTab(@StringRes val title: Int, val icon: ImageVector) {
     HOME(R.string.tab_home, Icons.Filled.Home),
     PERFORMANCE(R.string.tab_performance, Icons.Filled.Speed),
     CONTROLS(R.string.tab_controls, Icons.Filled.Gamepad),
-    GAME(R.string.tab_game, Icons.Filled.SportsMartialArts),
-    MODS(R.string.tab_mods, Icons.Filled.Extension),
-    TEXTURES(R.string.tab_textures, Icons.Filled.Texture),
     DRIVERS(R.string.tab_drivers, Icons.Filled.Memory),
-    DEBUG(R.string.tab_debug, Icons.Filled.BugReport),
-    SETTINGS(R.string.tab_settings, Icons.Filled.Settings),
-    ABOUT(R.string.tab_about, Icons.Filled.Info),
+    MORE(R.string.tab_more, Icons.Filled.MoreHoriz),
 }
 
 @Composable
 fun LauncherApp(vm: LauncherViewModel) {
     var tab by rememberSaveable { mutableStateOfTab() }
+    var moreSection by rememberSaveable { androidx.compose.runtime.mutableStateOf<MoreSection?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
+
+    fun selectTab(next: LauncherTab) {
+        if (next == LauncherTab.MORE && tab == LauncherTab.MORE) {
+            moreSection = null
+        } else {
+            tab = next
+        }
+    }
 
     LaunchedEffect(vm.message) {
         val m = vm.message ?: return@LaunchedEffect
@@ -122,23 +117,23 @@ fun LauncherApp(vm: LauncherViewModel) {
                 .background(MaterialTheme.colorScheme.background)
                 .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
-            // As abas em baixo (30/10, pedido do dono), deitado e em pe; deitado sem o cabecalho, que tira altura.
+            // Barra enxuta de 5 abas em baixo, adaptada a retrato e paisagem sem texto cortado.
             val wide = maxWidth > maxHeight && maxWidth >= 600.dp
             Column(Modifier.fillMaxSize()) {
                 if (!wide) Header()
                 BusyBar(vm.busy)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    TabContent(tab, vm) { tab = it }
+                    TabContent(tab, moreSection, vm, onSelectMore = { moreSection = it }, goTo = ::selectTab)
                 }
-                BottomTabs(tab) { tab = it }
+                BottomTabs(tab, wide = wide, onSelect = ::selectTab)
             }
         }
     }
 
-    if (vm.showGpuNotice) GpuNotice(vm, openTab = { tab = it })
+    if (vm.showGpuNotice) GpuNotice(vm, openTab = ::selectTab)
     else if (vm.showScreenResNotice) ScreenResNotice(vm)
-    if (vm.showGpuLost) GpuLostDialog(vm, openTab = { tab = it })
-    else if (vm.renutCrashes > 0) RenutCrashDialog(vm, openTab = { tab = it })
+    if (vm.showGpuLost) GpuLostDialog(vm, openTab = ::selectTab)
+    else if (vm.renutCrashes > 0) RenutCrashDialog(vm, openTab = ::selectTab)
     if (vm.showUpdateDialog) UpdateDialog(vm)
 }
 
@@ -179,64 +174,76 @@ private fun Header() {
 }
 
 /**
- * Barra das abas em baixo: dividem a largura quando cabem (deitado), senao a barra rola e mantem a aba escolhida a
- * vista (em pe, 10 abas).
+ * Barra enxuta de 5 abas em baixo: cabe inteira na largura tanto em retrato quanto em paisagem,
+ * sem rolagem horizontal e sem cortar os nomes.
  */
 @Composable
-private fun BottomTabs(selected: LauncherTab, onSelect: (LauncherTab) -> Unit) {
+private fun BottomTabs(selected: LauncherTab, wide: Boolean, onSelect: (LauncherTab) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Surface(color = scheme.surfaceContainer, tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
-        BoxWithConstraints(
+        Row(
             Modifier
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(scheme.surfaceContainerHigh, scheme.surfaceContainer))),
+                .background(Brush.verticalGradient(listOf(scheme.surfaceContainerHigh, scheme.surfaceContainer)))
+                .padding(horizontal = 4.dp, vertical = if (wide) 4.dp else 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            val count = LauncherTab.entries.size
-            val itemWidth = maxOf(88.dp, maxWidth / count)
-            val scroll = rememberScrollState()
-            val density = LocalDensity.current
-            LaunchedEffect(selected, itemWidth) {
-                val item = with(density) { itemWidth.roundToPx() }
-                val view = with(density) { maxWidth.roundToPx() }
-                scroll.animateScrollTo((selected.ordinal * item - (view - item) / 2).coerceIn(0, scroll.maxValue))
-            }
-            Row(Modifier.horizontalScroll(scroll).padding(vertical = 6.dp)) {
-                LauncherTab.entries.forEach { t ->
-                    BottomTab(t, t == selected, itemWidth) { onSelect(t) }
-                }
+            LauncherTab.entries.forEach { t ->
+                BottomTab(t, t == selected, wide, Modifier.weight(1f)) { onSelect(t) }
             }
         }
     }
 }
 
 @Composable
-private fun BottomTab(tab: LauncherTab, selected: Boolean, width: Dp, onClick: () -> Unit) {
+private fun BottomTab(tab: LauncherTab, selected: Boolean, wide: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Column(
-        Modifier
-            .width(width)
-            .clip(RoundedCornerShape(14.dp))
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        Box(
-            Modifier
+    if (wide) {
+        Row(
+            modifier
                 .clip(RoundedCornerShape(14.dp))
                 .background(if (selected) scheme.secondaryContainer else Color.Transparent)
-                .padding(horizontal = 18.dp, vertical = 4.dp),
+                .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(tab.icon, null, tint = if (selected) DfColors.Gold else scheme.onSurfaceVariant)
+            Icon(tab.icon, null, tint = if (selected) DfColors.Gold else scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                stringResource(tab.title),
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, letterSpacing = 0.sp),
+                color = if (selected) DfColors.Gold else scheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
-        Text(
-            stringResource(tab.title),
-            style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp, letterSpacing = 0.sp),
-            color = if (selected) DfColors.Gold else scheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
+    } else {
+        Column(
+            modifier
+                .clip(RoundedCornerShape(14.dp))
+                .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+                .padding(vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (selected) scheme.secondaryContainer else Color.Transparent)
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
+            ) {
+                Icon(tab.icon, null, tint = if (selected) DfColors.Gold else scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            }
+            Text(
+                stringResource(tab.title),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, letterSpacing = 0.sp),
+                color = if (selected) DfColors.Gold else scheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 
@@ -266,19 +273,20 @@ private fun BusyBar(busy: Busy?) {
 }
 
 @Composable
-private fun TabContent(tab: LauncherTab, vm: LauncherViewModel, goTo: (LauncherTab) -> Unit) {
+private fun TabContent(
+    tab: LauncherTab,
+    moreSection: MoreSection?,
+    vm: LauncherViewModel,
+    onSelectMore: (MoreSection?) -> Unit,
+    goTo: (LauncherTab) -> Unit,
+) {
     Box(Modifier.fillMaxSize()) {
         when (tab) {
             LauncherTab.HOME -> HomeScreen(vm, goTo)
             LauncherTab.PERFORMANCE -> PerformanceScreen(vm)
             LauncherTab.CONTROLS -> ControlsScreen(vm)
-            LauncherTab.MODS -> ModsScreen(vm)
-            LauncherTab.TEXTURES -> TexturesScreen(vm)
             LauncherTab.DRIVERS -> DriversScreen(vm)
-            LauncherTab.GAME -> GameScreen(vm)
-            LauncherTab.DEBUG -> DebugScreen(vm)
-            LauncherTab.SETTINGS -> SettingsScreen(vm)
-            LauncherTab.ABOUT -> AboutScreen(vm)
+            LauncherTab.MORE -> MoreScreen(vm, moreSection, onSelectMore)
         }
     }
 }

@@ -245,14 +245,15 @@ fun HomeScreen(vm: LauncherViewModel, goTo: (LauncherTab) -> Unit) {
 
         SectionCard(stringResource(R.string.quick_links_title), Icons.Filled.SportsEsports) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                FilledTonalButton(onClick = { goTo(LauncherTab.PERFORMANCE) }, modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.tab_performance))
+                val btnPad = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                FilledTonalButton(onClick = { goTo(LauncherTab.PERFORMANCE) }, contentPadding = btnPad, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.tab_performance), maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
                 }
-                FilledTonalButton(onClick = { goTo(LauncherTab.CONTROLS) }, modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.tab_controls))
+                FilledTonalButton(onClick = { goTo(LauncherTab.CONTROLS) }, contentPadding = btnPad, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.tab_controls), maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
                 }
-                FilledTonalButton(onClick = { goTo(LauncherTab.DRIVERS) }, modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.tab_drivers))
+                FilledTonalButton(onClick = { goTo(LauncherTab.DRIVERS) }, contentPadding = btnPad, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.tab_drivers), maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
                 }
             }
             val active = vm.activeDriver

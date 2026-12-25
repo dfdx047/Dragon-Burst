@@ -9,8 +9,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -39,6 +41,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -318,7 +321,11 @@ class MenuModel(private val context: Context, private val prefs: LauncherPrefs, 
 
     private fun set(next: GameConfig, cvars: Map<String, String>) {
         cfg = next
-        NativeGameState.setCvars(cvars)
+        if (cvars.isNotEmpty()) NativeGameState.setCvars(cvars)
+        try {
+            GameConfig.save(next)
+        } catch (_: Exception) {
+        }
     }
 
     private fun setLive(name: String, value: String) {
@@ -407,9 +414,9 @@ class MenuModel(private val context: Context, private val prefs: LauncherPrefs, 
             c.renderer, restart = true,
         ) { v -> set(c.copy(renderer = v), emptyMap()) }
         list += choice(
-            s(R.string.settings_resolution), s(R.string.perf_resolution_sub),
-            InternalResolution.entries.filter { renut || it != InternalResolution.P1080 }.map {
-                it to if (it == InternalResolution.SCREEN) s(R.string.res_screen, if (c.useRenut) ScreenFit.renutHeight(c.fitLetterbox) else ScreenFit.height(c.fitLetterbox)) else it.label
+            s(R.string.settings_resolution), s(R.string.perf_res_short),
+            InternalResolution.entries.map {
+                it to if (it == InternalResolution.SCREEN) s(R.string.res_screen, if (renut) ScreenFit.renutHeight(c.fitLetterbox) else ScreenFit.height(c.fitLetterbox)) else it.label
             },
             c.resolution, restart = !renut,
         ) { v ->
@@ -424,6 +431,23 @@ class MenuModel(private val context: Context, private val prefs: LauncherPrefs, 
                 ),
             )
         }
+        // ZeroFG v1.3.0 (geracao de quadros por fluxo optico, ao vivo no Renut).
+        if (renut) {
+            list += choice(
+                s(R.string.perf_zerofg), s(R.string.perf_zerofg_short),
+                listOf(
+                    "off" to s(R.string.off),
+                    "reallyzero" to s(R.string.perf_zerofg_fast),
+                    "zero" to s(R.string.perf_zerofg_quality),
+                ),
+                c.zeroFgMode,
+            ) { v ->
+                val n = c.copy(zeroFgMode = v)
+                set(n, mapOf("swordman_zerofg_mode" to v))
+                val wantedHz = if (n.frameMode.outputHz >= 120 || (n.zeroFgOn && n.frameRate >= 60 && DisplayRates.supports120(context))) 120 else 60
+                actions.setDisplayRate(wantedHz)
+            }
+        }
         // 0092: os dois 120 so com tela de 120 Hz; a tela muda de modo ao vivo (GameActivity).
         val has120 = DisplayRates.supports120(context)
         val modes = buildList {
@@ -435,10 +459,12 @@ class MenuModel(private val context: Context, private val prefs: LauncherPrefs, 
             }
         }
         list += choice(
-            s(R.string.perf_frame_rate), s(R.string.perf_frame_rate_sub), modes, c.frameMode,
+            s(R.string.perf_frame_rate), s(R.string.perf_fps_short), modes, c.frameMode,
         ) { v ->
-            set(c.withFrameMode(v), v.cvars())
-            actions.setDisplayRate(v.outputHz)
+            val n = c.withFrameMode(v)
+            set(n, v.cvars())
+            val wantedHz = if (v.outputHz >= 120 || (n.zeroFgOn && n.frameRate >= 60 && has120)) 120 else 60
+            actions.setDisplayRate(wantedHz)
         }
         when {
             !has120 -> list += MInfo(s(R.string.perf_fps_120_unavailable, DisplayRates.maxRefreshHz(context).roundToInt()))
@@ -735,6 +761,7 @@ class MenuModel(private val context: Context, private val prefs: LauncherPrefs, 
 }
 
 // --------------------------------------------------------------------- ecra
+// Menu lateral compacto e translucido: desliza pela esquerda deixando ver o jogo ao vivo a direita.
 
 @Composable
 fun AndroidGameMenu(model: MenuModel, controller: MenuController) {
@@ -745,78 +772,127 @@ fun AndroidGameMenu(model: MenuModel, controller: MenuController) {
         controller.items = items
         controller.ensureRow()
     }
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp)
     val listState = rememberLazyListState()
+    val tabScroll = rememberScrollState()
     LaunchedEffect(controller.tab, controller.row) {
         if (controller.row >= 0) listState.animateScrollToItem((controller.row - 2).coerceAtLeast(0))
     }
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.55f)),
-        contentAlignment = Alignment.Center,
-    ) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val landscape = maxWidth > maxHeight
+        val panelWidth = if (landscape) (maxWidth * 0.48f).coerceIn(330.dp, 470.dp) else maxWidth * 0.88f
+
+        // Fundo translucido a direita: tocar fora fecha o menu e mostra o jogo ao vivo.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color.Black.copy(alpha = 0.62f), Color.Black.copy(alpha = 0.28f)),
+                    ),
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { controller.close() },
+        )
+
         Column(
             Modifier
-                .padding(12.dp)
-                .widthIn(max = 780.dp)
-                .fillMaxHeight(0.94f)
+                .align(Alignment.CenterStart)
+                .width(panelWidth)
+                .fillMaxHeight()
                 .clip(shape)
-                .background(Brush.verticalGradient(listOf(DfColors.Royal, DfColors.Panel, DfColors.Night)))
-                .border(2.dp, DfColors.Cream.copy(alpha = 0.85f), shape),
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            DfColors.Royal.copy(alpha = 0.94f),
+                            DfColors.Panel.copy(alpha = 0.92f),
+                            DfColors.Night.copy(alpha = 0.95f),
+                        ),
+                    ),
+                )
+                .border(1.5.dp, DfColors.Cream.copy(alpha = 0.55f), shape)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {},
         ) {
+            // Cabecalho compacto
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    "DRAGON BURST",
-                    style = LogoStyle.copy(fontSize = 22.sp),
-                    color = Color.White,
-                    modifier = Modifier.gradientText(Brush.verticalGradient(listOf(DfColors.Gold, DfColors.Ember))),
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    androidx.compose.ui.res.stringResource(R.string.ingame_paused),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = DfColors.Cream,
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "DRAGON BURST",
+                        style = LogoStyle.copy(fontSize = 18.sp),
+                        color = Color.White,
+                        maxLines = 1,
+                        modifier = Modifier.gradientText(Brush.verticalGradient(listOf(DfColors.Gold, DfColors.Ember))),
+                    )
+                    Text(
+                        androidx.compose.ui.res.stringResource(R.string.ingame_paused),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DfColors.Cream.copy(alpha = 0.85f),
+                    )
+                }
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.35f))
+                        .border(1.dp, DfColors.Cream.copy(alpha = 0.35f), CircleShape)
+                        .clickable { controller.close() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("✕", color = DfColors.Cream, style = MaterialTheme.typography.labelLarge)
+                }
             }
+
+            // Abas compactas (toque + LB/RB)
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    .horizontalScroll(tabScroll)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 tabs.forEachIndexed { i, t ->
                     val on = i == controller.tab
                     Box(
                         Modifier
-                            .clip(RoundedCornerShape(50))
+                            .clip(RoundedCornerShape(10.dp))
                             .background(if (on) DfColors.Lavender else Color.Black.copy(alpha = 0.25f))
+                            .border(
+                                1.dp,
+                                if (on) DfColors.Gold.copy(alpha = 0.85f) else DfColors.Cream.copy(alpha = 0.18f),
+                                RoundedCornerShape(10.dp),
+                            )
                             .clickable { controller.selectTab(i) }
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
                     ) {
                         Text(
                             t,
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelMedium,
                             color = if (on) Color.White else DfColors.Cream.copy(alpha = 0.85f),
                             maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
             }
+
             LazyColumn(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth(),
                 state = listState,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
             ) {
                 itemsIndexed(items) { i, item ->
                     MenuRow(
@@ -833,31 +909,35 @@ fun AndroidGameMenu(model: MenuModel, controller: MenuController) {
                     )
                 }
             }
+
+            // Rodape compacto: ajuda da linha atual + dica de controle + Retomar
             val selected = items.getOrNull(controller.row)
             Column(
                 Modifier
                     .fillMaxWidth()
                     .background(Color.Black.copy(alpha = 0.55f))
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 val help = listOfNotNull(
                     selected?.help,
                     if (selected?.restart == true) androidx.compose.ui.res.stringResource(R.string.menu_restart_needed) else null,
                 ).joinToString(" ")
-                Text(
-                    help,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = DfColors.Cream,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.height(34.dp),
-                )
+                if (help.isNotBlank()) {
+                    Text(
+                        help,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DfColors.Cream.copy(alpha = 0.9f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         androidx.compose.ui.res.stringResource(R.string.menu_hints),
                         style = MaterialTheme.typography.labelSmall,
                         color = DfColors.Lavender,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).padding(end = 6.dp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -866,12 +946,14 @@ fun AndroidGameMenu(model: MenuModel, controller: MenuController) {
                             .clip(RoundedCornerShape(50))
                             .background(DfColors.Gold)
                             .clickable { controller.close() }
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
                     ) {
                         Text(
                             androidx.compose.ui.res.stringResource(R.string.ingame_resume),
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelMedium,
                             color = DfColors.Panel,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
@@ -885,21 +967,21 @@ private fun MenuRow(item: MenuItem, selected: Boolean, onClick: () -> Unit, onAd
     when (item) {
         is MHeader -> Text(
             item.label,
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.labelLarge,
             color = DfColors.Gold,
-            modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp),
+            modifier = Modifier.padding(start = 6.dp, top = 10.dp, bottom = 3.dp),
         )
         is MInfo -> Text(
             item.label,
             style = MaterialTheme.typography.bodySmall,
             color = DfColors.Cream.copy(alpha = 0.8f),
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
         )
         else -> {
             val bg = if (selected) {
-                Brush.horizontalGradient(listOf(DfColors.Lavender, DfColors.Lavender.copy(alpha = 0.2f)))
+                Brush.horizontalGradient(listOf(DfColors.Lavender.copy(alpha = 0.85f), DfColors.Lavender.copy(alpha = 0.18f)))
             } else {
-                Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.18f), Color.Transparent))
+                Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.22f), Color.Transparent))
             }
             Row(
                 Modifier
@@ -907,12 +989,30 @@ private fun MenuRow(item: MenuItem, selected: Boolean, onClick: () -> Unit, onAd
                     .padding(vertical = 2.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(bg)
+                    .border(
+                        width = if (selected) 1.dp else 0.dp,
+                        color = if (selected) DfColors.Gold.copy(alpha = 0.6f) else Color.Transparent,
+                        shape = RoundedCornerShape(10.dp),
+                    )
                     .clickable(onClick = onClick)
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.weight(1f).padding(end = 10.dp)) {
-                    Text(item.label, style = MaterialTheme.typography.bodyLarge, color = Color.White)
+                if (selected) {
+                    Box(
+                        Modifier
+                            .size(width = 3.dp, height = 20.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(DfColors.Gold),
+                    )
+                    Spacer(Modifier.width(7.dp))
+                }
+                Column(Modifier.weight(1f).padding(end = 6.dp)) {
+                    Text(
+                        item.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (item is MAction && item.danger) DfColors.Error else Color.White,
+                    )
                     if (item.restart) {
                         Text(
                             androidx.compose.ui.res.stringResource(R.string.menu_restart_badge),
@@ -927,8 +1027,10 @@ private fun MenuRow(item: MenuItem, selected: Boolean, onClick: () -> Unit, onAd
                     is MStep -> Stepper(item.text, onAdjust)
                     is MAction -> Text(
                         item.actionText,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelMedium,
                         color = if (item.danger) DfColors.Error else DfColors.Gold,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                     else -> Unit
                 }
@@ -941,7 +1043,7 @@ private fun MenuRow(item: MenuItem, selected: Boolean, onClick: () -> Unit, onAd
 private fun TogglePill(on: Boolean) {
     Box(
         Modifier
-            .size(width = 48.dp, height = 26.dp)
+            .size(width = 44.dp, height = 24.dp)
             .clip(RoundedCornerShape(50))
             .background(if (on) DfColors.Gold else DfColors.Night)
             .border(1.dp, DfColors.Cream.copy(alpha = 0.5f), RoundedCornerShape(50))
@@ -950,7 +1052,7 @@ private fun TogglePill(on: Boolean) {
     ) {
         Box(
             Modifier
-                .size(20.dp)
+                .size(18.dp)
                 .clip(CircleShape)
                 .background(if (on) DfColors.Panel else DfColors.Cream),
         )
@@ -963,12 +1065,12 @@ private fun Stepper(value: String, onAdjust: (Int) -> Unit) {
         Arrow("◀") { onAdjust(-1) }
         Text(
             value,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelMedium,
             color = DfColors.Gold,
             textAlign = TextAlign.Center,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(min = 92.dp, max = 220.dp).padding(horizontal = 6.dp),
+            softWrap = false,
+            modifier = Modifier.widthIn(min = 66.dp, max = 148.dp).padding(horizontal = 4.dp),
         )
         Arrow("▶") { onAdjust(1) }
     }
@@ -978,12 +1080,12 @@ private fun Stepper(value: String, onAdjust: (Int) -> Unit) {
 private fun Arrow(glyph: String, onClick: () -> Unit) {
     Box(
         Modifier
-            .size(32.dp)
+            .size(28.dp)
             .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.3f))
+            .background(Color.Black.copy(alpha = 0.35f))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(glyph, color = DfColors.Cream, style = MaterialTheme.typography.labelLarge)
+        Text(glyph, color = DfColors.Cream, style = MaterialTheme.typography.labelMedium)
     }
 }
