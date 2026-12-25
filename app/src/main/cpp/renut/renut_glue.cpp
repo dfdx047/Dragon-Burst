@@ -29,7 +29,13 @@
 
 REXCVAR_DECLARE(std::string, present_effect);  // SDK (ui/presenter.cpp)
 REXCVAR_DECLARE(std::string, swordman_renut_bc_decode);  // Renut (renut/0020): texturas BC sem suporte do driver
-REXCVAR_DECLARE(bool, banjo_gpu_robustness_off);  // Renut: desligar VK_EXT_pipeline_robustness (mantido ligado na Mali)
+REXCVAR_DECLARE(bool, banjo_gpu_robustness_off);  // Renut: desligar VK_EXT_pipeline_robustness (mantido ligado na Mali antiga)
+REXCVAR_DECLARE(bool, swordman_renut_resolve_mips);  // Renut (renut/0021): niveis de mip de resolves (desnecessario no BL)
+REXCVAR_DECLARE(bool, adrenotools_turbo);  // SDK (0155): forcar clock maximo da GPU KGSL em Adreno
+
+namespace rex::ui::vulkan {
+void RequestGpuPowerControlIfDue();  // SDK (0155): KGSL power control em Adreno
+}  // namespace rex::ui::vulkan
 
 REXCVAR_DEFINE_STRING(swordman_renderer, "xenos", "SwordMan",
                       "Renderizador, escolhido no arranque. xenos = GPU do Xbox emulada (Xenia, plugin xenos). "
@@ -57,6 +63,9 @@ void StartVBlank();  // abaixo
 // Jogo fora da tela (game_state_jni.cpp, nativeSetBackground): o render thread do Renut espera sem acordar a cada 2 ms.
 extern "C" void dragonburst_renut_background(bool background) {
   renut::gpu::render_thread::SetBackground(background);
+  if (background && REXCVAR_GET(adrenotools_turbo)) {
+    adrenotools_set_turbo(false);
+  }
 }
 
 REX_EXTERN(__imp__sub_820B64C0);
@@ -64,6 +73,7 @@ REX_HOOK_RAW(sub_820B64C0) {  // D3DDevice_Swap (BL; MGR sub_826B3510)
   if (banjo::renut_gpu::Active()) {
     StartVBlank();
     if (rex_vdswap_hook) rex_vdswap_hook();
+    rex::ui::vulkan::RequestGpuPowerControlIfDue();
     SwordManRenutShotOnSwap();
     SwordManRenutOverlayStatsOnSwap();
     SwordManRenutPlaceMainThreadOnSwap();
@@ -108,7 +118,7 @@ REX_HOOK_RAW(sub_820A8A20) {  // D3DDevice_DrawVertices (BL; MGR sub_826BC928)
 // ---------------------------------------------------------------------------------------------------------------
 #include "renut_engine/gpu/guest/callbacks.h"
 
-REXCVAR_DEFINE_INT32(swordman_renut_handshake_ms, 8, "SwordMan",
+REXCVAR_DEFINE_INT32(swordman_renut_handshake_ms, 2, "SwordMan",
                      "Renut no Burst Limit: timeout das esperas do handshake da frame (0 = infinito, como o jogo)")
     .lifecycle(rex::cvar::Lifecycle::kHotReload);
 
@@ -417,11 +427,37 @@ bool SwordManRenutDeviceSupported(std::string* why) {
       REXLOG_ERROR("Renut: driver alternativo '{}' falhou ao carregar e voltou ao driver do sistema ({})",
                    wanted_driver, p.properties.deviceName);
     }
-    // Mali (vendor 0x13B5): manter VK_EXT_pipeline_robustness ativo evita GPU page faults / VK_ERROR_DEVICE_LOST
-    // em drivers Mali-G57 MC2 / Mali-G615 (Issues #12 e #16).
-    if (p.properties.vendorID == 0x13B5 && REXCVAR_GET(banjo_gpu_robustness_off)) {
+    // Burst Limit nao amostra mips gerados no host sobre resolves; mante-los ativos custa ~18 passes e ~6,5 ms/frame em 1080p.
+    if (REXCVAR_GET(swordman_renut_resolve_mips)) {
+      REXCVAR_SET(swordman_renut_resolve_mips, false);
+      REXLOG_INFO("Renut: host mip levels de resolves desativados para Burst Limit (swordman_renut_resolve_mips = false)");
+    }
+    // Driver Turnip alternativo (Mesa KGSL): ativa KGSL turbo genericamente para evitar que o governor do kernel
+    // mantenha a GPU no clock minimo (ex.: 180 MHz); os limites termicos do hardware continuam ativos e o clock volta
+    // ao governor em segundo plano.
+    if (p12.driverID == VK_DRIVER_ID_MESA_TURNIP) {
+      if (!REXCVAR_GET(adrenotools_turbo)) {
+        REXCVAR_SET(adrenotools_turbo, true);
+        REXLOG_INFO("Renut: driver Turnip ({}), ativando KGSL turbo (adrenotools_turbo = true)",
+                    p.properties.deviceName);
+      }
+    }
+    // Excecao minima apenas para GPUs Mali antigas (Bifrost / Valhall Gen 1-3: G31/G51/G52/G57/G68/G71/G72/G76/G77/G78)
+    // onde desativar VK_EXT_pipeline_robustness causa GPU page faults / VK_ERROR_DEVICE_LOST (Issues #12 e #16).
+    const auto is_legacy_broken_mali = [](const char* name) {
+      if (!name) return true;
+      return std::strstr(name, "Mali-G31") != nullptr || std::strstr(name, "Mali-G51") != nullptr ||
+             std::strstr(name, "Mali-G52") != nullptr || std::strstr(name, "Mali-G57") != nullptr ||
+             std::strstr(name, "Mali-G68") != nullptr || std::strstr(name, "Mali-G71") != nullptr ||
+             std::strstr(name, "Mali-G72") != nullptr || std::strstr(name, "Mali-G76") != nullptr ||
+             std::strstr(name, "Mali-G77") != nullptr || std::strstr(name, "Mali-G78") != nullptr ||
+             std::strstr(name, "Mali-T") != nullptr;
+    };
+    if (p.properties.vendorID == 0x13B5 && is_legacy_broken_mali(p.properties.deviceName) &&
+        REXCVAR_GET(banjo_gpu_robustness_off)) {
       REXCVAR_SET(banjo_gpu_robustness_off, false);
-      REXLOG_INFO("Renut: Mali detetada, pipeline robustness mantido ligado (banjo_gpu_robustness_off = false)");
+      REXLOG_INFO("Renut: Mali legada ({}) detetada, pipeline robustness mantido ligado (banjo_gpu_robustness_off = false)",
+                  p.properties.deviceName);
     }
     // Adreno 610 (Mi A3 / Snapdragon 685) tem maxVertexInputAttributes = 16 (renut/0134).
     renut::gpu::SetMaxVertexInputLocations(p.properties.limits.maxVertexInputAttributes);
@@ -512,6 +548,7 @@ bool SwordManRenutDeviceSupported(std::string* why) {
 // do presenter do Xenia.
 // ---------------------------------------------------------------------------------------------------------------
 #include <rex/perf/frame_rate.h>
+REXCVAR_DECLARE(bool, sa2_renut_vblank_pacing);
 
 void SwordManRenutOverlayStatsOnSwap() {
   static const bool once = [] {
@@ -522,6 +559,15 @@ void SwordManRenutOverlayStatsOnSwap() {
     return true;
   }();
   (void)once;
+  if (!REXCVAR_GET(sa2_renut_vblank_pacing)) {
+    static auto prev = std::chrono::steady_clock::time_point{};
+    const auto now = std::chrono::steady_clock::now();
+    if (prev != std::chrono::steady_clock::time_point{}) {
+      const double ms = std::chrono::duration<double, std::milli>(now - prev).count();
+      rex::perf::RecordMainThreadFrame(ms);
+    }
+    prev = now;
+  }
   // O filtro do passe final (renut/0019: FSR 1, CAS), ao vivo: o menu muda present_effect com o jogo a correr.
   static std::string shown;
   const std::string &effect = REXCVAR_GET(present_effect);

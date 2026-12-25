@@ -7,11 +7,11 @@ números de cada rodada, fica em [docs/ESTADO.md](docs/ESTADO.md).
 Each version in Portuguese, English and Spanish. The GitHub release text (what the app shows when it
 updates) is in [docs/release/](docs/release/).
 
-# 0.2.3: Nova launcher, Menu Lateral, ZeroFG v1.3.0, 360p-4K e Mali · Redesigned Launcher, Lateral Menu, ZeroFG v1.3.0, 360p-4K & Mali · Nuevo Launcher, Menú Lateral, ZeroFG v1.3.0, 360p-4K y Mali (2026-12-25)
+# 0.2.3: Nova launcher, Menu Lateral, ZeroFG v1.3.0, 360p-4K, Desempenho Renut e Mali · Redesigned Launcher, Lateral Menu, ZeroFG v1.3.0, 360p-4K, Renut Perf & Mali · Nuevo Launcher, Menú Lateral, ZeroFG v1.3.0, 360p-4K, Rendimiento Renut y Mali (2026-12-25)
 
 ## PT
 
-Redesign completo da launcher (5 abas + ajuda ?), novo menu lateral in-game, ZeroFG v1.3.0, grade completa de resoluções (360p a 4K com 1080p e 900p), Ultrawide e correções críticas para Mali, saves Android (FUSE) e ARMv8.0.
+Redesign completo da launcher (5 abas + ajuda ?), novo menu lateral in-game, ZeroFG v1.3.0, grade completa de resoluções (360p a 4K com 1080p e 900p), Ultrawide, otimizações genéricas de desempenho no Renut e correções críticas para Mali, saves Android (FUSE) e ARMv8.0.
 
 Novidades
 - Nova launcher enxuta com 5 abas (Início, Desempenho, Controles, Drivers e Mais), adaptada a retrato e paisagem sem textos cortados. A aba Mais reúne Jogo, Mods, Texturas, Depuração, Configurações da Launcher e Sobre (com Auto-Updater e links da comunidade).
@@ -22,9 +22,14 @@ Novidades
 - Proporção de tela renomeada corretamente para Ultrawide (Original 16:9, Esticar, Ultrawide) nas 3 línguas.
 - Novas opções do Burst Limit na aba Jogo: Atraso de entrada offline e Drama Pieces.
 
+Desempenho (otimizações genéricas para todas as GPUs)
+- Pipeline do Renut otimizado para mobile: triple-buffering (3 quadros em voo), apresentação nativa direto no swapchain, DepthHandOver zero-copy para D24S8, eliminação auto-corretiva de resolves de cor sem leitor, shaders de fragmento em FP16 (RelaxedPrecision) mantendo UVs/profundidade/operações críticas em FP32, descarte de carga de DRAM em passes opacos de tela cheia (LOAD_OP_CLEAR), tier de sombras e filtragem bilinear abaixo de 720p, e salto completo da cadeia de brilho/DoF quando desligados.
+- Removida a dupla temporização de VBlank no Renut e reduzido o handshake de sincronização (8 ms para 2 ms), eliminando engasgos de CPU/GPU e ativando o turbo KGSL via adrenotools em drivers Turnip.
+- Resultados validados em hardware real (Renut): POCO X6 Pro (Dimensity 8300-Ultra / Mali-G615) a 1080p em ~60 FPS (GPU 11,8-14,3 ms); Xiaomi Mi A3 (Snapdragon 665 / Adreno 610 / ARMv8.0 com Turnip T19c) a 540p em 31,2 FPS nativos; AYN Odin 3 (Snapdragon 8 Elite / Adreno 830) a 1080p em 60 -> 120 FPS com ZeroFG Zero (GPU 6,9 ms).
+
 Correções
 - Corrigido o bug que impedia o 1080p de ser preservado/selecionado (ou pulava de 720p para 2K) e adicionado suporte nativo a 900p no Renut.
-- Mali-G57 e Mali-G615 (ex.: Galaxy A17, Infinix, POCO X6 Pro): corrigido o VK_ERROR_DEVICE_LOST ao iniciar lutas (desativação do geometry shader de point sprites em GPUs Mali), clamp no vertex fetch, compilação serial automática de pipelines, viewport/scissor dentro do render pass, robustez de pipeline mantida ativa em Mali e constantes finitas em shaders.
+- Mali-G57 e Mali-G615 (ex.: Galaxy A17, Infinix, POCO X6 Pro): corrigido o VK_ERROR_DEVICE_LOST ao iniciar lutas (desativação do geometry shader de point sprites em GPUs Mali), clamp no vertex fetch, compilação serial automática de pipelines, viewport/scissor dentro do render pass, robustez de pipeline mantida em Mali legado e constantes finitas em shaders.
 - Saves no Android: corrigida a detecção de pastas no POSIX quando o armazenamento FUSE devolve DT_UNKNOWN, restaurando a listagem de pastas de save.
 - CPUs ARMv8.0 (Snapdragon 665/685 e afins): isolados os arquivos de saída do SDK entre ARMv8.2 e ARMv8.0, eliminando 170 instruções LSE que vazavam para a librexruntime_v80.so; ajustado o limite de 16 vertex input locations (ex.: Adreno 610).
 - Drivers Turnip e GPUs com poucos descritores: tabela bindless dinâmica (1024 a 8192), fallback D24S8, detecção de falha de dlopen do Turnip e oferta de Abrir Drivers / Usar Xenia já na primeira falha.
@@ -36,7 +41,7 @@ Problemas conhecidos
 
 ## EN
 
-Modernized 5-tab launcher with ? help buttons, new compact lateral in-game menu, ZeroFG v1.3.0 frame generation, full 360p-4K resolution grid (fixing 1080p and adding 900p), Ultrawide naming, plus critical fixes for Arm Mali, Android FUSE saves and ARMv8.0.
+Modernized 5-tab launcher with ? help buttons, new compact lateral in-game menu, ZeroFG v1.3.0 frame generation, full 360p-4K resolution grid (fixing 1080p and adding 900p), Ultrawide naming, generic Renut performance optimizations, plus critical fixes for Arm Mali, Android FUSE saves and ARMv8.0.
 
 New
 - Streamlined 5-tab launcher (Home, Performance, Controls, Drivers, More) adapted to portrait and landscape with zero truncated text. The More hub organizes Game, Mods, Textures, Debug, Launcher Settings and About (with Auto-Updater and community links).
@@ -47,9 +52,14 @@ New
 - Aspect ratio accurately renamed to Ultrawide (Original 16:9, Stretch, Ultrawide) across all 3 languages.
 - Added Burst Limit PC port options in Game: Offline input delay and Drama Pieces.
 
+Performance (generic optimizations across all GPUs)
+- Mobile-optimized Renut pipeline: triple buffering (3 frames in flight), native direct-to-swapchain present, zero-copy Vulkan DepthHandOver for D24S8, self-healing dead color resolve skipping, full-chain FP16 (RelaxedPrecision) fragment shaders keeping UVs/depth/sensitive math in FP32, zero-DRAM-read LOAD_OP_CLEAR discard on opaque fullscreen post-process passes, sub-720p shadow & bilinear tier, and full glow-chain / DoF composite skip when those effects are disabled.
+- Removed duplicate Renut VBlank pacing clock and tightened sync handshake (8 ms to 2 ms), eliminating CPU/GPU frame pacing stalls, plus adrenotools KGSL turbo keepalive on Turnip drivers.
+- Verified on real hardware (Renut): POCO X6 Pro (Dimensity 8300-Ultra / Mali-G615) at 1080p ~60 FPS (GPU 11.8-14.3 ms); Xiaomi Mi A3 (Snapdragon 665 / Adreno 610 / ARMv8.0 with Turnip T19c) at 540p 31.2 FPS native; AYN Odin 3 (Snapdragon 8 Elite / Adreno 830) at 1080p 60 -> 120 FPS with ZeroFG Zero (GPU 6.9 ms).
+
 Fixes
 - Fixed 1080p resolution selection/persistence (which previously jumped from 720p to 2K) and added native 900p scaling in Renut.
-- Mali-G57 and Mali-G615 (e.g. Galaxy A17, Infinix, POCO X6 Pro): fixed VK_ERROR_DEVICE_LOST on fight entry (disabled point-sprite geometry shader on Mali), vertex-fetch bounds clamp, automatic serial pipeline compilation, viewport/scissor re-application inside render passes, pipeline robustness kept enabled on Mali, and finite shader constants.
+- Mali-G57 and Mali-G615 (e.g. Galaxy A17, Infinix, POCO X6 Pro): fixed VK_ERROR_DEVICE_LOST on fight entry (disabled point-sprite geometry shader on Mali), vertex-fetch bounds clamp, automatic serial pipeline compilation, viewport/scissor re-application inside render passes, pipeline robustness kept enabled on legacy Mali, and finite shader constants.
 - Android saves: fixed POSIX directory detection when Android FUSE returns DT_UNKNOWN, restoring save directory listing.
 - ARMv8.0 CPUs (Snapdragon 665/685 and similar): isolated SDK build outputs between ARMv8.2 and ARMv8.0, eliminating 170 leaked LSE instructions in librexruntime_v80.so; compacted vertex input locations for 16-location GPUs (e.g. Adreno 610).
 - Turnip drivers and low-descriptor GPUs: dynamic bindless texture table (1024 to 8192), D24S8 depth fallback, silent Turnip dlopen failure detection, and Open Drivers / Switch to Xenia prompt on first failure.
@@ -61,7 +71,7 @@ Known issues
 
 ## ES
 
-Rediseño moderno del launcher (5 pestañas + ayuda ?), nuevo menú lateral compacto in-game, ZeroFG v1.3.0, cuadrícula completa de resoluciones (360p a 4K con 1080p y 900p), Ultrawide y correcciones críticas para Mali, guardados en Android (FUSE) y ARMv8.0.
+Rediseño moderno del launcher (5 pestañas + ayuda ?), nuevo menú lateral compacto in-game, ZeroFG v1.3.0, cuadrícula completa de resoluciones (360p a 4K con 1080p y 900p), Ultrawide, optimizaciones genéricas de rendimiento en Renut y correcciones críticas para Mali, guardados en Android (FUSE) y ARMv8.0.
 
 Novedades
 - Nuevo launcher limpio de 5 pestañas (Inicio, Rendimiento, Controles, Drivers y Más), adaptado a vertical y horizontal sin textos cortados. La pestaña Más agrupa Juego, Mods, Texturas, Depuración, Ajustes del Launcher y Acerca de (con Auto-Updater y enlaces de la comunidad).
@@ -72,9 +82,14 @@ Novedades
 - Relación de aspecto renombrada correctamente a Ultrawide (Original 16:9, Estirar, Ultrawide) en los 3 idiomas.
 - Nuevas opciones de Burst Limit en Juego: Retraso de entrada sin conexión y Drama Pieces.
 
+Rendimiento (optimizaciones genéricas para todas las GPU)
+- Pipeline de Renut optimizado para móviles: triple buffering (3 fotogramas en vuelo), presentación nativa directa al swapchain, DepthHandOver sin copias para D24S8, omisión autocorrectiva de resolves de color sin lector, shaders de fragmentos en FP16 (RelaxedPrecision) manteniendo UV/profundidad/operaciones críticas en FP32, descarte de carga de DRAM en pases opacos de pantalla completa (LOAD_OP_CLEAR), nivel de sombras y filtrado bilineal por debajo de 720p, y salto completo de la cadena de brillo/DoF cuando están desactivados.
+- Eliminada la doble temporización de VBlank en Renut y reducido el handshake de sincronización (8 ms a 2 ms), eliminando tirones de ritmo CPU/GPU, además de turbo KGSL mediante adrenotools en drivers Turnip.
+- Validado en hardware real (Renut): POCO X6 Pro (Dimensity 8300-Ultra / Mali-G615) a 1080p ~60 FPS (GPU 11,8-14,3 ms); Xiaomi Mi A3 (Snapdragon 665 / Adreno 610 / ARMv8.0 con Turnip T19c) a 540p en 31,2 FPS nativos; AYN Odin 3 (Snapdragon 8 Elite / Adreno 830) a 1080p en 60 -> 120 FPS con ZeroFG Zero (GPU 6,9 ms).
+
 Correcciones
 - Corregido el fallo que impedía usar/guardar 1080p (o saltaba de 720p a 2K) y añadido soporte nativo de 900p en Renut.
-- Mali-G57 y Mali-G615 (p. ej. Galaxy A17, Infinix, POCO X6 Pro): corregido VK_ERROR_DEVICE_LOST al entrar en combates (desactivado el geometry shader de point sprites en Mali), clamp en vertex fetch, compilación en serie automática de pipelines, viewport/scissor dentro del render pass, robustez de pipeline activa en Mali y constantes finitas en shaders.
+- Mali-G57 y Mali-G615 (p. ej. Galaxy A17, Infinix, POCO X6 Pro): corregido VK_ERROR_DEVICE_LOST al entrar en combates (desactivado el geometry shader de point sprites en Mali), clamp en vertex fetch, compilación en serie automática de pipelines, viewport/scissor dentro del render pass, robustez de pipeline activa en Mali heredado y constantes finitas en shaders.
 - Partidas guardadas en Android: corregida la detección de carpetas POSIX cuando FUSE devuelve DT_UNKNOWN, restaurando el listado de partidas guardadas.
 - CPU ARMv8.0 (Snapdragon 665/685 y similares): aisladas las salidas del SDK entre ARMv8.2 y ARMv8.0, eliminando 170 instrucciones LSE filtradas en librexruntime_v80.so; ajustado el límite de 16 ubicaciones de entrada de vértices (p. ej. Adreno 610).
 - Drivers Turnip y GPU con pocos descriptores: tabla bindless dinámica (1024 a 8192), fallback D24S8, detección de fallo de carga dlopen de Turnip y oferta de Abrir Drivers / Usar Xenia desde el primer fallo.

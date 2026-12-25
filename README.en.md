@@ -12,27 +12,30 @@ draws the game's Direct3D straight to Vulkan.
 
 > **No game files are included.** You need your own legal copy, **USA (NTSC-U)** version.
 >
-> **Version 0.2.0.** Tested on the Retroid Pocket 5, the Anbernic RG Cube, the AYN Odin 3 and the Honor
-> Magic 7 Pro. Anything not yet tested on a device is marked **experimental**. Everything that changed,
-> version by version: [CHANGELOG.md](CHANGELOG.md).
+> **Version 0.2.3.** Tested on the POCO X6 Pro, the Xiaomi Mi A3 (ARMv8.0), the AYN Odin 3, the Retroid
+> Pocket 5, the Anbernic RG Cube and the Honor Magic 7 Pro. Anything not yet tested on a device is marked
+> **experimental**. Everything that changed, version by version: [CHANGELOG.md](CHANGELOG.md).
 
 <p align="center">
   <img src="docs/img/widescreen_fight.jpg" alt="Widescreen fight on the Honor Magic 7 Pro" width="820"><br>
   <sub>Honor Magic 7 Pro (2800x1280, 2.19:1), Renut at 720p in widescreen: 60 FPS in fights.</sub>
 </p>
 
-## What's new in 0.2.0
+## What's new in 0.2.3
 
-- The **Renut** native renderer by default on every GPU (Adreno on the system driver or Turnip, Mali).
-  Xenia stays as an option.
-- **Widescreen** on screens wider than 16:9: more of the scene at the sides and the HUD in shape. Turn it
-  on and off at any time, no restart.
-- **60 FPS** on the Retroid Pocket 5 at 720p and on the RG Cube with the "Screen" resolution; **120 FPS**
-  on the AYN Odin 3 at 1080p, steady over 15 minutes in a row.
-- The game **pauses when it leaves the screen** (less battery and heat) and uses less CPU.
-- The launcher has the **tab bar at the bottom** and a **new icon**.
-- The fixes from the **PC version v7.3** (less input delay, sign-in with any controller, achievements per
-  profile, texture packs).
+- **Redesigned launcher** with 5 tabs (Home, Performance, Controls, Drivers, More), on-demand `?` help
+  dialogs, and a compact translucent **lateral in-game menu**.
+- **ZeroFG v1.3.0** optical-flow frame generation (Vulkan 1.3): `ReallyZero` and `Zero` modes doubling
+  30 → 60 FPS or 60 → 120 FPS (verified on AYN Odin 3 at 1080p: 60 → 120 FPS).
+- **Full resolution grid**: Screen, 360p, 480p, 540p, 720p, 900p, 1080p, 2K (1440p) and 4K (2160p),
+  hot-swappable in Renut, and aspect ratio renamed to **Ultrawide**.
+- **Generic Renut performance optimizations**: triple buffering, zero-copy DepthHandOver, dead color resolve
+  skipping, full-chain FP16 (RelaxedPrecision) fragment shaders, fullscreen post-process `LOAD_OP_CLEAR`
+  discard, and removal of duplicate VBlank pacing — **POCO X6 Pro (Mali-G615)** at **1080p ~60 FPS** and
+  **Xiaomi Mi A3 (SD665 / ARMv8.0)** at **540p 31.2 FPS native**.
+- **Critical fixes**: Arm Mali (`VK_ERROR_DEVICE_LOST` on fight entry), Android FUSE saves (`DT_UNKNOWN`),
+  ARMv8.0 (0 leaked LSE instructions + 16 vertex locations), Android 14+ W^X read-only `libgame.so`, and
+  AYN Odin 3 (`CQ8725S`) detection.
 
 ## Widescreen
 
@@ -218,7 +221,9 @@ the history with the numbers of every round, in [docs/ESTADO.md](docs/ESTADO.md)
 | Retroid Pocket 5, 480+ profile | Snapdragon 865 / Adreno 650 (GPU limited) | system / Turnip | Renut with FSR: 60 FPS at 480p and at 540p in fights and in the campaign (minimum 59 at 540p). |
 | Retroid Pocket 5 | Snapdragon 865 / Adreno 650 | Turnip (Mesa 25.3 and 26.3) | Wrong image (olive background, swapped colours). Use the system driver. |
 | Anbernic RG Cube | Unisoc T770 / Mali-G57 MC4 | system | Renut with "Screen" (360p): 60 FPS in fights and in the campaign; 480p 59 FPS; 540p 49 FPS in fights and 55 in the campaign (GPU bound). Xenia at 720p with effects: 22-24 FPS. |
-| AYN Odin 3 | Snapdragon 8 Elite / Adreno 830, 120 Hz screen | system | Renut at 1080p: 60 and 120 FPS (native) in fights and in the campaign, a steady 120 over 15 minutes. 120 interpolated: 117 on screen (Renut 1080p), 120 (Xenia 720p). |
+| POCO X6 Pro | Dimensity 8300-Ultra / Mali-G615 MC6 | system (Mali) | Renut at 1080p: ~60 FPS (59.1-59.7 FPS, GPU 11.8-14.3 ms) in fights and Story Mode; 0 GPU device losses. |
+| Xiaomi Mi A3 | Snapdragon 665 / Adreno 610 (ARMv8.0) | Turnip (MrPurple T19c) | Renut at 540p: 31.2 FPS native (GPU 20.1 ms), 0 `SIGILL` (clean ARMv8.0 build). |
+| AYN Odin 3 | Snapdragon 8 Elite / Adreno 830, 120 Hz screen | system / Turnip | Renut at 1080p: 60 and 120 FPS (native), and 60 → 120 FPS with ZeroFG v1.3.0 (`Zero`, GPU 6.9 ms). |
 | Honor Magic 7 Pro | Snapdragon 8 Elite / Adreno 830, 2800x1280 screen | system | Renut at 720p in widescreen (2.19:1): 60 FPS in fights (GPU 9-10 ms) and in the campaign (minimum 59.7). |
 
 ## Hardware

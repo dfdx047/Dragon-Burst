@@ -1,0 +1,310 @@
+diff --git a/app/src/renut_engine/gpu/backend/video.cpp b/app/src/renut_engine/gpu/backend/video.cpp
+index 319bd7b..a4b059a 100644
+--- a/app/src/renut_engine/gpu/backend/video.cpp
++++ b/app/src/renut_engine/gpu/backend/video.cpp
+@@ -831,7 +831,11 @@ constexpr uint32_t kTrimBackoffFrames = 60;
+ #endif
+ uint64_t g_presenting_swap = 0;                    // the guest Swap the frame being presented ends
+ uint64_t g_slot_swap[kFramesInFlight] = {};        // the guest Swap each slot's frame ends (0: none)
++#if defined(__ANDROID__)
++bool g_gpu_done_noted[kFramesInFlight] = {true, true, true};
++#else
+ bool g_gpu_done_noted[kFramesInFlight] = {true, true};
++#endif
+ }  // namespace
+ 
+ // The slot's frame's GPU work is done, the first time that is seen: the latency probe's "input -> GPU done". Seen at
+diff --git a/app/src/renut_engine/gpu/render/draw.cpp b/app/src/renut_engine/gpu/render/draw.cpp
+index 1ac3980..be30afc 100644
+--- a/app/src/renut_engine/gpu/render/draw.cpp
++++ b/app/src/renut_engine/gpu/render/draw.cpp
+@@ -94,6 +94,9 @@ REXCVAR_DEFINE_BOOL(swordman_renut_skip_dead_resolves, true, "SwordMan",
+ REXCVAR_DEFINE_BOOL(swordman_renut_native_present, true, "SwordMan",
+                     "Renut (Dragon Burst): apresenta a imagem final diretamente da textura resolvida apos o HUD "
+                     "(salta a copia final de ecra inteiro e o resolve redundante para o frontbuffer)");
++REXCVAR_DEFINE_BOOL(swordman_renut_discard_fullscreen_load, true, "SwordMan",
++                    "Renut (Vulkan): converte loadOp LOAD em CLEAR (zero leitura de DRAM) antes do primeiro "
++                    "quad opaco de pos-processamento em ecra inteiro num passe so de cor");
+ REXCVAR_DEFINE_STRING(swordman_renut_diag_vs, "", "SwordMan",
+                       "Dragon Burst (diagnostic): vertex shader hashes (hex, first 8 digits, comma separated) whose "
+                       "vertex layouts and patched vfetches are logged");
+@@ -332,6 +335,7 @@ struct ConstantUpload {
+ struct Bound {
+   uint64_t generation = UINT64_MAX;
+   const plume::RenderFramebuffer *framebuffer = nullptr;
++  bool fb_drawn = false;
+   const plume::RenderPipeline *pipeline = nullptr;
+   bool layout = false;
+   UploadAllocation zero_stream;
+@@ -1349,6 +1353,7 @@ bool BindTargets(const Targets &t) {
+   if (g_bound.framebuffer != framebuffer) {
+     State().command_list->setFramebuffer(framebuffer);
+     g_bound.framebuffer = framebuffer;
++    g_bound.fb_drawn = false;
+   }
+   g_bound_depth = t.depth;  // Dragon Burst (renut/0107)
+   g_bound_color_count = t.color_count;
+@@ -5601,6 +5606,29 @@ bool DrawStateLocked(const u8 *device_state, const DrawCall &call, const ReplayC
+     info.instances = geometry.instance_count;
+     marker = swordman::gpu_markers::Before(cmd, info);
+   }
++  if (!g_bound.fb_drawn) {
++    const u32 draw_count = geometry.indexed ? geometry.index_count : geometry.vertex_count;
++    if (IsVulkan() && REXCVAR_GET(swordman_renut_discard_fullscreen_load) &&
++        targets.color_count == 1 && !targets.depth && call.primitive == kQuadList &&
++        draw_count <= 6 && geometry.instance_count == 1 &&
++        (key.blend_control[0] & 0x1FFF1FFFu) == 0x00010001u &&
++        (key.color_mask & 0xFu) == 0xFu && (key.depth_control & 3u) == 0 &&
++        sc.alpha_test_func == 0 && targets.width >= 320 &&
++        viewport.viewport.x <= 0.0f && viewport.viewport.y <= 0.0f &&
++        viewport.viewport.width >= float(targets.width) &&
++        viewport.viewport.height >= float(targets.height) &&
++        viewport.scissor.left <= 0 && viewport.scissor.top <= 0 &&
++        viewport.scissor.right >= int32_t(targets.width) &&
++        viewport.scissor.bottom >= int32_t(targets.height)) {
++      const u32 t0_va = device.U32(d3d::kDeviceOffsetTextures);
++      const HostTexture *src_tex = t0_va ? FindHostTextureLocked(t0_va) : nullptr;
++      if (src_tex && src_tex->gpu_written && src_tex->width >= 640 && src_tex->height >= 360) {
++        const plume::RenderRect full_rect(0, 0, int32_t(targets.width), int32_t(targets.height));
++        cmd->clearColor(0, plume::RenderColor(0.0f, 0.0f, 0.0f, 0.0f), &full_rect, 1);
++      }
++    }
++    g_bound.fb_drawn = true;
++  }
+   if (geometry.indexed) {
+     SetIndexBuffer(cmd, geometry.index_view);
+     // banjo-nx: instanced for a tessellation grid (banjo_gpu_tess_grid); 1 for every other indexed draw.
+diff --git a/app/src/renut_engine/gpu/render/shader_library.cpp b/app/src/renut_engine/gpu/render/shader_library.cpp
+index 3ee05b5..da84fe9 100644
+--- a/app/src/renut_engine/gpu/render/shader_library.cpp
++++ b/app/src/renut_engine/gpu/render/shader_library.cpp
+@@ -6,9 +6,11 @@
+ 
+ #include <algorithm>
+ #include <atomic>
++#include <cstring>
+ #include <filesystem>
+ #include <fstream>
+ #include <mutex>
++#include <unordered_map>
+ #include <unordered_set>
+ #include <vector>
+ 
+@@ -30,6 +32,11 @@ REXCVAR_DEFINE_STRING(renut_shader_capture_dir, "shader_capture", "Nuts&Bolts/Gr
+                       "Where shaders missing from the shader cache are written; the next build "
+                       "recompiles them into the cache");
+ 
++REXCVAR_DEFINE_BOOL(swordman_renut_ps_fp16, true, "SwordMan",
++                    "Renut: RelaxedPrecision (FP16) on fragment shader colour arithmetic, keeping "
++                    "texture coordinates, depth, and overflow-prone math in FP32")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
++
+ namespace renut::gpu {
+ 
+ namespace {
+@@ -162,6 +169,146 @@ std::unique_ptr<plume::RenderShader> CreateCachedShader(plume::RenderDevice *dev
+     }
+     // SwordMan (Android): the draw layout's compact set numbers (Mali, 7 sets).
+     RemapDrawShaderSets(reinterpret_cast<uint32_t *>(spirv.data()), spirv.size() / 4);
++    if (REXCVAR_GET(swordman_renut_ps_fp16) && spirv.size() % 4 == 0) {
++      std::vector<uint32_t> code(spirv.size() / 4);
++      std::memcpy(code.data(), spirv.data(), spirv.size());
++      // Generic SPIR-V RelaxedPrecision pass for guest fragment shaders (SDK 0114 + 0116):
++      // doubles ALU throughput and halves register pressure on mobile GPUs while keeping
++      // sampling coordinates, Dref, gl_FragDepth, and overflow-prone ops in full FP32.
++      auto relax_fragment = [](std::vector<uint32_t> &c, uint32_t *out_count) -> bool {
++        if (c.size() < 5 || c[0] != 0x07230203u) return false;
++        enum : uint32_t {
++          kOpExtInstImport = 11, kOpExtInst = 12, kOpEntryPoint = 15, kOpTypeFloat = 22,
++          kOpTypeVector = 23, kOpStore = 62, kOpDecorate = 71,
++          kOpImageSampleImplicitLod = 87, kOpImageSampleProjDrefExplicitLod = 94,
++          kOpImageFetch = 95, kOpImageGather = 96, kOpImageDrefGather = 97,
++          kOpImageSparseSampleImplicitLod = 305, kOpImageSparseGather = 316,
++        };
++        struct Inst { size_t at; uint32_t op, words; };
++        std::vector<Inst> insts;
++        bool fragment = false;
++        std::unordered_set<uint32_t> float_types, glsl_sets, frag_depth_vars, already_relaxed;
++        std::unordered_map<uint32_t, size_t> def;
++        for (size_t i = 5; i < c.size();) {
++          const uint32_t words = c[i] >> 16, op = c[i] & 0xFFFFu;
++          if (!words || i + words > c.size()) return false;
++          insts.push_back({i, op, words});
++          if (op == kOpEntryPoint && words > 1 && c[i + 1] == 4) fragment = true;
++          if (op == kOpTypeFloat && words >= 3 && c[i + 2] == 32) float_types.insert(c[i + 1]);
++          if (op == kOpTypeVector && words >= 3 && float_types.count(c[i + 2]))
++            float_types.insert(c[i + 1]);
++          if (op == kOpExtInstImport && words >= 3 &&
++              std::strncmp(reinterpret_cast<const char *>(&c[i + 2]), "GLSL.std.450", 12) == 0)
++            glsl_sets.insert(c[i + 1]);
++          if (op == kOpDecorate && words >= 4 && c[i + 2] == 11 /*BuiltIn*/ && c[i + 3] == 22)
++            frag_depth_vars.insert(c[i + 1]);
++          if (op == kOpDecorate && words >= 3 && c[i + 2] == 0 /*RelaxedPrecision*/)
++            already_relaxed.insert(c[i + 1]);
++          i += words;
++        }
++        if (!fragment) return false;
++        auto is_relaxable = [&](const Inst &in) {
++          switch (in.op) {
++            case 61:  // OpLoad (float/vec inputs & uniforms)
++            case 79: case 80: case 81: case 82: case 83:  // Vector/Composite ops
++            case 87: case 88: case 89: case 90: case 91: case 92: case 93: case 94:  // ImageSample*
++            case 127: case 129: case 131: case 133: case 142: case 143: case 144: case 145:
++            case 146: case 148:  // FNeg/Add/Sub/Mul/VectorTimesScalar..Dot
++            case 169: case 245:  // Select, Phi
++              return in.words >= 4 && float_types.count(c[in.at + 1]) != 0;
++            case kOpExtInst:
++              return in.words >= 5 && float_types.count(c[in.at + 1]) != 0 &&
++                     glsl_sets.count(c[in.at + 3]) != 0;
++            default:
++              return false;
++          }
++        };
++        auto has_result = [&](uint32_t op) {
++          return op == kOpExtInst || (op >= 79 && op <= 83) || (op >= 87 && op <= 97) ||
++                 (op >= 109 && op <= 116) || (op >= 126 && op <= 152) || op == 169 ||
++                 op == 61 || op == 245;
++        };
++        for (size_t k = 0; k < insts.size(); ++k) {
++          if (has_result(insts[k].op) && insts[k].words >= 3) def[c[insts[k].at + 2]] = k;
++        }
++        std::vector<uint32_t> stack;
++        std::unordered_set<uint32_t> keep;
++        for (const Inst &in : insts) {
++          const bool sample = (in.op >= kOpImageSampleImplicitLod &&
++                               in.op <= kOpImageSampleProjDrefExplicitLod) ||
++                              in.op == kOpImageFetch || in.op == kOpImageGather ||
++                              in.op == kOpImageDrefGather ||
++                              (in.op >= kOpImageSparseSampleImplicitLod &&
++                               in.op <= kOpImageSparseGather);
++          if (sample && in.words >= 5) {
++            stack.push_back(c[in.at + 4]);
++            for (uint32_t w = 5; w < in.words; ++w) stack.push_back(c[in.at + w]);
++          }
++          if (in.op == kOpStore && in.words >= 3 && frag_depth_vars.count(c[in.at + 1]))
++            stack.push_back(c[in.at + 2]);
++          bool overflow_prone = in.op == 136 /*FDiv*/ || in.op == 140 || in.op == 141;
++          if (in.op == kOpExtInst && in.words >= 5 && glsl_sets.count(c[in.at + 3])) {
++            switch (c[in.at + 4]) {
++              case 26: case 27: case 28: case 29: case 30:
++              case 31: case 32:
++              case 66: case 67: case 69:
++              case 70: case 71: case 72:
++                overflow_prone = true;
++                break;
++              default:
++                break;
++            }
++          }
++          if (overflow_prone && in.words >= 4) stack.push_back(c[in.at + 2]);
++        }
++        while (!stack.empty()) {
++          const uint32_t id = stack.back();
++          stack.pop_back();
++          if (!keep.insert(id).second) continue;
++          auto it = def.find(id);
++          if (it == def.end()) continue;
++          const Inst &in = insts[it->second];
++          if (in.op >= 87 && in.op <= 97) continue;  // don't walk past image samples into unrelated texture state
++          const uint32_t first = in.op == kOpExtInst ? 5 : 3;
++          for (uint32_t w = first; w < in.words; ++w) stack.push_back(c[in.at + w]);
++        }
++        std::vector<uint32_t> relax;
++        for (const Inst &in : insts) {
++          if (!is_relaxable(in)) continue;
++          const uint32_t id = c[in.at + 2];
++          if (!keep.count(id) && !already_relaxed.count(id)) relax.push_back(id);
++        }
++        if (relax.empty()) return false;
++        size_t insert_at = 0;
++        for (const Inst &in : insts) {
++          if (in.op == kOpDecorate || in.op == 72 /*MemberDecorate*/) {
++            insert_at = in.at;
++            break;
++          }
++        }
++        if (!insert_at) return false;
++        std::vector<uint32_t> add;
++        add.reserve(relax.size() * 3);
++        for (uint32_t id : relax) {
++          add.push_back((3u << 16) | kOpDecorate);
++          add.push_back(id);
++          add.push_back(0);  // RelaxedPrecision
++        }
++        c.insert(c.begin() + insert_at, add.begin(), add.end());
++        if (out_count) *out_count = uint32_t(relax.size());
++        return true;
++      };
++      uint32_t relaxed_ops = 0;
++      if (relax_fragment(code, &relaxed_ops)) {
++        static std::atomic<uint32_t> logged{0};
++        if (logged.fetch_add(1, std::memory_order_relaxed) < 3) {
++          RGPU_INFO("swordman_renut_ps_fp16: relaxed {} ops in PS {:016X}", relaxed_ops,
++                    entry.hash);
++        }
++        return device->createShader(code.data(), code.size() * sizeof(uint32_t), "main",
++                                    plume::RenderShaderFormat::SPIRV);
++      }
++    }
+     return device->createShader(spirv.data(), spirv.size(), "main",
+                                 plume::RenderShaderFormat::SPIRV);
+   }
+diff --git a/app/src/renut_engine/gpu/render/textures.cpp b/app/src/renut_engine/gpu/render/textures.cpp
+index 8047476..5bc84f3 100644
+--- a/app/src/renut_engine/gpu/render/textures.cpp
++++ b/app/src/renut_engine/gpu/render/textures.cpp
+@@ -25,6 +25,7 @@
+ #include "renut_engine/gpu/log.h"
+ #include "renut_engine/gpu/render/draw.h"
+ #include "renut_engine/gpu/render/graphics_options.h"
++#include "renut_engine/gpu/render/surfaces.h"
+ #include "renut_engine/gpu/backend/video.h"
+ #include "renut_gpu_markers.h"  // SwordMan (Android): swordman_renut_gpu_markers (patch 0014)
+ 
+@@ -1853,21 +1854,28 @@ uint32_t SamplerSlotLocked(const TextureFetch &fetch, RenderScale lod_scale) {
+     u32 words[4] = {};
+     RenderScale lod_scale;
+     uint32_t min_anisotropy = 1;
++    bool low_res = false;
+     uint32_t slot = 0;
+   };
+   static Memo memo[256];
+   const uint32_t min_anisotropy = MinAnisotropy();
++#if defined(__ANDROID__)
++  const bool low_res = ResolutionScale().Factor() < 1.0f;
++#else
++  const bool low_res = false;
++#endif
+   const u32 words[4] = {fetch.dword[0], fetch.dword[3], fetch.dword[4], fetch.dword[5]};
+   Memo &entry = memo[(words[0] * 0x9E3779B1u ^ words[1] * 0x85EBCA6Bu ^ words[2] * 0xC2B2AE35u ^
+                       words[3] ^ lod_scale.code * 0x27D4EB2Fu) >> 24];
+   if (entry.valid && entry.lod_scale == lod_scale && entry.min_anisotropy == min_anisotropy &&
+-      std::memcmp(entry.words, words, sizeof(words)) == 0)
++      entry.low_res == low_res && std::memcmp(entry.words, words, sizeof(words)) == 0)
+     return entry.slot;
+   const uint32_t slot = SamplerSlotUncached(fetch, lod_scale);
+   entry.valid = true;
+   std::memcpy(entry.words, words, sizeof(words));
+   entry.lod_scale = lod_scale;
+   entry.min_anisotropy = min_anisotropy;
++  entry.low_res = low_res;
+   entry.slot = slot;
+   return slot;
+ }
+@@ -1912,6 +1920,16 @@ uint32_t SamplerSlotUncached(const TextureFetch &fetch, RenderScale lod_scale) {
+   // renut_anisotropic_filtering: the least a mipmapped, linearly filtered
+   // texture gets (render targets' host levels keep their own filtering).
+   const uint32_t min_anisotropy = MinAnisotropy();
++#if defined(__ANDROID__)
++  // Generic low-resolution mobile tier (< 720p: 360p/480p/540p): when the user leaves
++  // anisotropy on "Game", use bilinear mipmaps without hardware anisotropy to cut TMU
++  // bandwidth on entry-level mobile GPUs (same resolution-tier rule as shadow scaling).
++  if (min_anisotropy == 1 && lod_scale.code == 0 && ResolutionScale().Factor() < 1.0f) {
++    desc.anisotropyEnabled = false;
++    desc.maxAnisotropy = 1;
++    desc.mipmapMode = plume::RenderMipmapMode::NEAREST;
++  }
++#endif
+   if (min_anisotropy > desc.maxAnisotropy && lod_scale.code == 0 &&
+       desc.minFilter == plume::RenderFilter::LINEAR &&
+       desc.magFilter == plume::RenderFilter::LINEAR &&

@@ -1,0 +1,301 @@
+--- a/app/src/renut_engine/gpu/render/draw.cpp
++++ b/app/src/renut_engine/gpu/render/draw.cpp
+@@ -88,6 +88,12 @@
+ // copy. Off; kept for other GPUs. Same bits.
+ REXCVAR_DEFINE_BOOL(swordman_renut_draw_resolves, false, "SwordMan",
+                     "Renut (Vulkan): colour resolves drawn into the texture instead of copied (same bits)");
++REXCVAR_DEFINE_BOOL(swordman_renut_skip_dead_resolves, true, "SwordMan",
++                    "Renut (Dragon Burst): salta resolves de cor cujo destino nunca e lido no frame inteiro "
++                    "(auto-regeneravel na primeira leitura)");
++REXCVAR_DEFINE_BOOL(swordman_renut_native_present, true, "SwordMan",
++                    "Renut (Dragon Burst): apresenta a imagem final diretamente da textura resolvida apos o HUD "
++                    "(salta a copia final de ecra inteiro e o resolve redundante para o frontbuffer)");
+ REXCVAR_DEFINE_STRING(swordman_renut_diag_vs, "", "SwordMan",
+                       "Dragon Burst (diagnostic): vertex shader hashes (hex, first 8 digits, comma separated) whose "
+                       "vertex layouts and patched vfetches are logged");
+@@ -4363,6 +4369,95 @@
+   return true;
+ }
+ 
++// Dragon Burst (renut/0137): self-healing writer-key dead color resolve elision
++// + native direct present (Renut port of patches/0065-bl-native-present.patch).
++namespace {
++struct ResolveWriterKey {
++  u32 dest_va = 0;
++  u32 source_va = 0;
++  u32 width = 0;
++  u32 height = 0;
++  uint64_t ps_hash = 0;
++  bool operator==(const ResolveWriterKey &o) const {
++    return dest_va == o.dest_va && source_va == o.source_va && width == o.width && height == o.height &&
++           ps_hash == o.ps_hash;
++  }
++};
++struct ResolveWriterKeyHash {
++  size_t operator()(const ResolveWriterKey &k) const noexcept {
++    uint64_t h = k.ps_hash ^ (uint64_t(k.dest_va) << 32) ^ k.source_va;
++    h ^= (uint64_t(k.width) << 16) ^ k.height;
++    h *= 0x9E3779B97F4A7C15ull;
++    return size_t(h ^ (h >> 32));
++  }
++};
++struct ResolveLastWriter {
++  ResolveWriterKey key;
++  bool read = false;
++  bool was_skipped = false;
++};
++struct ResolveWriterStats {
++  uint32_t unread_streak = 0;
++  bool banned = false;
++};
++uint64_t g_last_draw_ps_hash = 0;
++uint32_t g_dead_resolve_scale_code = UINT32_MAX;
++uint64_t g_dead_resolve_frame = UINT64_MAX;
++std::unordered_map<u32, ResolveLastWriter> g_resolve_last_writer;
++std::unordered_map<ResolveWriterKey, ResolveWriterStats, ResolveWriterKeyHash> g_resolve_writer_stats;
++
++// Native present state: when the game's final identity blit quad copies src_va -> target_va
++// immediately before resolving target_va -> frontbuffer_va, skip the blit + resolve and
++// present src_va directly in FrontBufferImageLocked.
++u32 g_native_present_src_va = 0;
++u32 g_native_present_target_va = 0;
++std::unordered_map<u32, u32> g_native_present_redirect;
++
++void ResetDeadResolveStateLocked(uint32_t scale_code, uint64_t frame) {
++  g_dead_resolve_scale_code = scale_code;
++  g_dead_resolve_frame = frame;
++  g_resolve_last_writer.clear();
++  g_resolve_writer_stats.clear();
++  g_native_present_src_va = 0;
++  g_native_present_redirect.clear();
++}
++
++void MarkColorResolveReadLocked(u32 texture_va) {
++  if (!texture_va)
++    return;
++  const auto it = g_resolve_last_writer.find(texture_va);
++  if (it != g_resolve_last_writer.end()) {
++    it->second.read = true;
++    auto &st = g_resolve_writer_stats[it->second.key];
++    st.unread_streak = 0;
++    if (it->second.was_skipped)
++      st.banned = true;
++  }
++}
++
++bool ShouldSkipDeadColorResolveLocked(u32 dest_va, u32 source_va, u32 width, u32 height, uint32_t scale_code) {
++  if (!REXCVAR_GET(swordman_renut_skip_dead_resolves))
++    return false;
++  const uint64_t frame = TextureFrameLocked();
++  if (scale_code != g_dead_resolve_scale_code || g_resolve_writer_stats.size() > 512) {
++    ResetDeadResolveStateLocked(scale_code, frame);
++  } else if (frame != g_dead_resolve_frame) {
++    g_dead_resolve_frame = frame;
++    g_native_present_src_va = 0;
++  }
++  if (const auto prev = g_resolve_last_writer.find(dest_va); prev != g_resolve_last_writer.end() && !prev->second.read) {
++    auto &pst = g_resolve_writer_stats[prev->second.key];
++    if (pst.unread_streak < 1000)
++      ++pst.unread_streak;
++  }
++  const ResolveWriterKey cur_key{dest_va, source_va, width, height, g_last_draw_ps_hash};
++  auto &st = g_resolve_writer_stats[cur_key];
++  const bool skip = !st.banned && st.unread_streak >= 30;
++  g_resolve_last_writer[dest_va] = {cur_key, false, skip};
++  return skip;
++}
++}  // namespace
++
+ bool DrawStateLocked(const u8 *device_state, const DrawCall &call, const ReplayConstants *replay) {
+   ++g_trace_draws;
+   auto &s = State();
+@@ -4383,11 +4478,13 @@
+   const rex::graphics::PixelShaderDrawOverride *ps_override =
+       ps && ps->ucode_hash ? rex::graphics::FindPixelShaderDrawOverride(ps->ucode_hash) : nullptr;
+   if (ps_override && ps_override->skip) {
++    g_last_draw_ps_hash = ps->ucode_hash | 1ull;
+     if (swordman::frame_dump::On() && swordman::frame_dump::Active(TextureFrameLocked()))
+       swordman::frame_dump::Line(fmt::format("S ps {:016X} u {:016X} (draw override: skipped)", ps->hash,
+                                              ps->ucode_hash));
+     return true;
+   }
++  g_last_draw_ps_hash = ps ? (ps->hash & ~1ull) : 0ull;
+   if (REXCVAR_GET(banjo_renut_diag_draw_log_s) > 0) {
+     static std::unordered_set<uint64_t> census;
+     // Dragon Burst (2026-10-28, particles as squares): per pixel shader and primitive type, so a point list after the
+@@ -4694,6 +4791,44 @@
+   sc.flt_max = std::numeric_limits<float>::max();  // banjo-nx: 0x7F7FFFFF, the clamps' bound (shader_common.h)
+   const u32 texture_mask =
+       (vs->entry ? vs->entry->textureFetchMask : 0) | (ps && ps->entry ? ps->entry->textureFetchMask : 0);
++  if (texture_mask && !g_resolve_last_writer.empty()) {
++    for (u32 bits = texture_mask; bits; bits &= bits - 1) {
++      const u32 r = u32(__builtin_ctz(bits));
++      if (r < d3d::kTextureFetchSlots)
++        MarkColorResolveReadLocked(device.U32(d3d::kDeviceOffsetTextures + r * 4));
++    }
++  }
++  // Dragon Burst (renut/0137, native direct present): skip the final 1:1 identity fullscreen blit
++  // (VS D9D728D6CBCDE60B, PS ucode EC9B52789DD888F2, vs_c5 == (1,1,1,1), no blend/depth) before the
++  // frontbuffer resolve and present the already-resolved source texture directly.
++  if (REXCVAR_GET(swordman_renut_native_present) && ps && ps->ucode_hash == 0xEC9B52789DD888F2ull &&
++      vs && vs->hash == 0xD9D728D6CBCDE60Bull && call.primitive == kQuadList &&
++      targets.color_count == 1 && targets.guest_width == GuestScreenWidth() && targets.guest_height == 720) {
++    const d3d::Device &np_dev = device.dev();
++    if ((u32(np_dev.m_ControlPacket.DepthControl) & 3u) == 0 &&
++        (u32(np_dev.m_ControlPacket.BlendControl0) & 0x1FFF1FFFu) == 0x00010001u &&
++        (u32(np_dev.m_ValuesPacket.ColorMask) & 0xFu) == 0xFu) {
++      const auto *c5 = reinterpret_cast<const be_f32 *>(vs_constants.Register(5));
++      if (float(c5[0]) == 1.0f && float(c5[1]) == 1.0f && float(c5[2]) == 1.0f && float(c5[3]) == 1.0f) {
++        const u32 t0_va = device.U32(d3d::kDeviceOffsetTextures);
++        const HostTexture *src_tex = t0_va ? FindHostTextureLocked(t0_va) : nullptr;
++        if (src_tex && src_tex->gpu_written && src_tex->width == targets.guest_width && src_tex->height == 720 &&
++            src_tex->scale == targets.scale) {
++          g_native_present_src_va = t0_va;
++          g_native_present_target_va = device.U32(d3d::kDeviceOffsetRenderTargets);
++          MarkColorResolveReadLocked(t0_va);
++          static uint64_t np_hits = 0;
++          if ((++np_hits % 3000) == 1)
++            RGPU_INFO("[renut] native direct present active ({} fullscreen blits skipped)", np_hits);
++          return true;
++        }
++      }
++    }
++  }
++  if (g_native_present_src_va && targets.color_count > 0 &&
++      device.U32(d3d::kDeviceOffsetRenderTargets) == g_native_present_target_va) {
++    g_native_present_src_va = 0;
++  }
+   g_handover_targets = &targets;  // banjo-nx (2026-10-19, banjo_deko3d_depth_handover)
+   // SwordMan (Android, renut/0021): what a pending resolve's host levels are rebuilt for (LodScaleForBindLocked).
+   SetBindTargetSizeLocked(targets.guest_width ? targets.guest_width : targets.width,
+@@ -5651,6 +5786,7 @@
+   if (rect.right <= rect.left || rect.bottom <= rect.top)
+     return;
+   // banjo-nx (2026-10-19, banjo_deko3d_depth_handover): before the target is bound for the clear.
++  g_last_draw_ps_hash = 0ull;
+   if (t.depth && t.depth->handed)
+     DepthHandOverBeforeBindLocked(t.depth, &rect, flags);
+   if (t.depth && (flags & 0x20))
+@@ -5870,7 +6006,11 @@
+                            bool words) {
+   const bool whole = src.x1 == 0 && src.y1 == 0 && src.x2 == int32_t(s->width) && src.y2 == int32_t(s->height) &&
+                      dest_x == 0 && dest_y == 0;
+-  const bool can = IsDeko3D() && banjo::renut_gpu::DepthHandOverOn() && !words && whole && s->texture &&
++  // Dragon Burst (renut/0137): allow zero-copy depth hand-over on Vulkan too for standard D24S8 targets
++  // (pure plume::RenderTexture swap; excludes D24FS8 which requires 20e4 float conversion in depth_resolve).
++  const bool is_d24fs8 = GpuTextureFormat(s->format_word & 0x3F) == GpuTextureFormat::Fmt24_8_Float;
++  const bool can = (IsDeko3D() || (IsVulkan() && !is_d24fs8)) && banjo::renut_gpu::DepthHandOverOn() && !words &&
++                   whole && s->texture &&
+                    s->samples == plume::RenderSampleCount::COUNT_1 && d->width == s->width &&
+                    d->height == s->height && d->scale == s->scale && d->alloc_width == s->scale.Size(s->width) &&
+                    d->alloc_height == s->scale.Size(s->height) && d->dimension == TextureDimension::Tex2D &&
+@@ -6322,8 +6462,24 @@
+       const uint32_t z = volume ? dest_slice : 0;
+       const bool fits = fit(dest, src);
+       const uint64_t sig = fits ? ResolveSignature(surface, src, dest_x, dest_y, dest_level, dest_slice) : 0;
+-      if (fits && banjo::renut_gpu::ResolveSkipOn() && dest->resolve_signature == sig) {
+-        // banjo-nx (2026-10-19, banjo_renut_resolve_skip): the same resolve of an unchanged source is in dest already.
++      if (g_native_present_src_va && source_va == g_native_present_target_va && (flags & 0x300) == 0 &&
++          dest_level == 0 && dest_slice == 0) {
++        g_native_present_redirect[dest_texture_va] = g_native_present_src_va;
++        MarkColorResolveReadLocked(g_native_present_src_va);
++        g_native_present_src_va = 0;
++        banjo::renut_gpu::CountSkippedResolve(false);
++        return;
++      }
++      g_native_present_redirect.erase(dest_texture_va);
++      const bool whole_resolve = fits && dest_level == 0 && dest_slice == 0 && (flags & 0x300) == 0 &&
++                                 src.x1 == 0 && src.y1 == 0 && src.x2 == int32_t(surface->width) &&
++                                 src.y2 == int32_t(surface->height) && dest_x == 0 && dest_y == 0;
++      const bool unchanged_skip = fits && banjo::renut_gpu::ResolveSkipOn() && dest->resolve_signature == sig;
++      const bool dead_skip = !unchanged_skip && whole_resolve &&
++                             ShouldSkipDeadColorResolveLocked(dest_texture_va, source_va, surface->width,
++                                                              surface->height, ResolutionScale().code);
++      if (unchanged_skip || dead_skip) {
++        // banjo-nx (2026-10-19, banjo_renut_resolve_skip) + Dragon Burst (renut/0137, dead color resolve elision).
+         banjo::renut_gpu::CountSkippedResolve(false);
+       } else if (fits) {
+         dest->resolve_signature = sig;
+@@ -6509,11 +6665,16 @@
+ }
+ 
+ bool FrontBufferWrittenLocked(u32 texture_va) {
++  if (const auto it = g_native_present_redirect.find(texture_va); it != g_native_present_redirect.end())
++    texture_va = it->second;
+   const HostTexture *texture = FindHostTextureLocked(texture_va);
+   return texture && texture->texture && texture->gpu_written;
+ }
+ 
+ PresentImage FrontBufferImageLocked(u32 texture_va) {
++  if (const auto it = g_native_present_redirect.find(texture_va); it != g_native_present_redirect.end())
++    texture_va = it->second;
++  MarkColorResolveReadLocked(texture_va);
+   PresentImage image;
+   HostTexture *texture = FindHostTextureLocked(texture_va);
+   if (!texture || !texture->texture || texture->slot == UINT32_MAX)
+--- a/app/src/renut_engine/gpu/render/graphics_options.cpp
++++ b/app/src/renut_engine/gpu/render/graphics_options.cpp
+@@ -129,6 +129,20 @@
+     if (w >= 512 && (h == w || h == 2 * w))
+       return g_latched.shadow_scale;
+   }
++#if defined(__ANDROID__)
++  // Dragon Burst (renut/0137): when shadow resolution follows render resolution on mobile,
++  // cap shadows at console-native 1x (1024x1024) above 720p and use 0.5x (512x512) below 720p
++  // (360p/480p/540p) for generic bandwidth & fill-rate savings across all mobile GPUs.
++  if (g_latched.shadow_follows_resolution) {
++    const u32 w = d3d::SurfaceWidth(desc.Size), h = d3d::SurfaceHeight(desc.Size);
++    if (w >= 512 && (h == w || h == 2 * w)) {
++      if (resolution.Factor() > 1.0f)
++        return RenderScale{};
++      if (resolution.Factor() < 1.0f)
++        return RenderScale{6u};  // 0.5x (512x512 for 1024x1024 shadow maps)
++    }
++  }
++#endif
+   return resolution;
+ }
+ 
+--- a/app/thirdparty/plume/plume_vulkan.cpp
++++ b/app/thirdparty/plume/plume_vulkan.cpp
+@@ -5392,9 +5392,21 @@
+         }
+ #   endif
+ 
+-        // Dragon Burst: keep pipeline robustness enabled on Mali (0x13B5) and Turnip A8xx (preempt guard).
+-        pipelineRobustness = pipelineRobustnessFound && pipelineRobustnessFeatures.pipelineRobustness &&
+-                             (physicalDeviceProperties.vendorID != 0x13B5u) && !turnipA8xxPreemptGuard;
++        // Dragon Burst: allow per-pipeline robustness off generically on all GPUs, keeping full robustness
++        // only on drivers known to fault without it (legacy Bifrost/Valhall1-3 Mali and Turnip Gen8 preempt guard).
++        const auto isLegacyBrokenMali = [](const char *name) {
++            if (!name) return true;
++            return std::strstr(name, "Mali-G31") != nullptr || std::strstr(name, "Mali-G51") != nullptr ||
++                   std::strstr(name, "Mali-G52") != nullptr || std::strstr(name, "Mali-G57") != nullptr ||
++                   std::strstr(name, "Mali-G68") != nullptr || std::strstr(name, "Mali-G71") != nullptr ||
++                   std::strstr(name, "Mali-G72") != nullptr || std::strstr(name, "Mali-G76") != nullptr ||
++                   std::strstr(name, "Mali-G77") != nullptr || std::strstr(name, "Mali-G78") != nullptr ||
++                   std::strstr(name, "Mali-T") != nullptr;
++        };
++        const bool keepRobustnessOn =
++            turnipA8xxPreemptGuard ||
++            (physicalDeviceProperties.vendorID == 0x13B5u && isLegacyBrokenMali(physicalDeviceProperties.deviceName));
++        pipelineRobustness = pipelineRobustnessFound && pipelineRobustnessFeatures.pipelineRobustness && !keepRobustnessOn;
+         if (pipelineRobustness) {
+             pipelineRobustnessFeatures.pNext = createDeviceChain;
+             createDeviceChain = &pipelineRobustnessFeatures;
+--- a/app/src/renut_engine/gpu/backend/video.h
++++ b/app/src/renut_engine/gpu/backend/video.h
+@@ -25,7 +25,13 @@
+ 
+ namespace renut::gpu {
+ 
++// Dragon Burst (renut/0137): triple-buffered frames in flight on Android to overlap CPU and GPU work
++// cleanly with Android's 3-image Vulkan swapchain and eliminate BlockOnFence serialization bubbles.
++#if defined(__ANDROID__)
++constexpr uint32_t kFramesInFlight = 3;
++#else
+ constexpr uint32_t kFramesInFlight = 2;
++#endif
+ constexpr uint32_t kTextureDescriptorCount = 8192;
+ constexpr uint32_t kMinTextureDescriptorCount = 1024;
+ constexpr uint32_t kSamplerDescriptorCount = 256;

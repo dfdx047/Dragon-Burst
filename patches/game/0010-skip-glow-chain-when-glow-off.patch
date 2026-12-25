@@ -1,0 +1,44 @@
+diff --git a/src/burstlimit_patches.cpp b/src/burstlimit_patches.cpp
+index a073ef9..e70b906 100644
+--- a/src/burstlimit_patches.cpp
++++ b/src/burstlimit_patches.cpp
+@@ -118,8 +118,18 @@ constexpr uint64_t kDepthOfFieldBlurShader = 0x0A9E2DB7A0032F37;
+ // Depth of field composite used in some scenes: lerp(sharp, blurred,
+ // clamp(depth factor, c2.x, c2.y)), then the screen flash.
+ constexpr uint64_t kDepthOfFieldCompositeShader = 0xA71B2D3254A81E3C;
++// Dragon Burst: battle Depth-of-Field composite (reads linear depth, sharp scene, 640x360 DoF)
++// writing back onto the same EDRAM colour target; skipped when depth_of_field is off.
++constexpr uint64_t kDepthOfFieldComposite2Shader = 0xAA377CE7FB9D27EE;
+ // 11-tap Gaussian blur.
+ constexpr uint64_t kGlowBlurShader = 0x97906B6915CE1A5E;
++// Dragon Burst: fighter contour glow chain (mask -> 640x360 downsample -> blur -> composite).
++// Composite (F59256F3F90DE9FF) computes oC0 = tf1 * c0.x + tf0 * c0.w. With glow_blur off,
++// zeroing c0.x preserves the scene copy (tf0 * c0.w) while ignoring tf1 so the unread mask
++// and downsample passes can be safely skipped too (100% generic across all GPUs).
++constexpr uint64_t kGlowContourMaskShader = 0xABBFE80C449D5F12;
++constexpr uint64_t kGlowDownsampleShader = 0xB0133EF80147AD50;
++constexpr uint64_t kGlowCompositeShader = 0xF59256F3F90DE9FF;
+ // 17-tap directional blur with a depth mask.
+ constexpr uint64_t kMotionBlurShaders[] = {0x1D256B3F80DB44A7, 0xD74A5DAE8A193E23};
+ // The last full-screen pass before the HUD: the frame, copied, drawn back as
+@@ -136,6 +146,7 @@ void ApplyPostEffectSettings() {
+   std::vector<rex::graphics::PixelShaderDrawOverride> overrides;
+   if (!REXCVAR_GET(depth_of_field)) {
+     overrides.push_back({kDepthOfFieldBlurShader, true, {}});
++    overrides.push_back({kDepthOfFieldComposite2Shader, true, {}});
+     // A blur factor of 0 keeps the sharp image (and the flash still works).
+     rex::graphics::PixelShaderDrawOverride& dof = overrides.emplace_back();
+     dof.ucode_hash = kDepthOfFieldCompositeShader;
+@@ -143,6 +154,12 @@ void ApplyPostEffectSettings() {
+   }
+   if (!REXCVAR_GET(glow_blur)) {
+     overrides.push_back({kGlowBlurShader, true, {}});
++    overrides.push_back({kGlowContourMaskShader, true, {}});
++    overrides.push_back({kGlowDownsampleShader, true, {}});
++    // Composite computes oC0 = tf1 * c0.x + tf0 * c0.w (c0.w = 1) back onto the same EDRAM
++    // colour target holding tf0; skipping it preserves the scene intact and makes the pre-glow
++    // resolve dead too.
++    overrides.push_back({kGlowCompositeShader, true, {}});
+   }
+   if (!REXCVAR_GET(motion_blur)) {
+     for (uint64_t shader : kMotionBlurShaders) {

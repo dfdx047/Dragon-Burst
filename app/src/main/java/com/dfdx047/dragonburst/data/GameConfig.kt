@@ -118,6 +118,11 @@ data class GameConfig(
         // mesmas cvars, renut/0104).
         "swordman_renderer" to if (useRenut) "renut" else "xenos",
         "swordman_renderer_choice" to renderer,
+        "swordman_renut_cores" to 0,
+        "swordman_audio_little_cores" to true,
+        // Burst Limit ja tem o seu proprio VBlank a frame_rate Hz (renut_glue.cpp); desligar
+        // o segundo pacer do SA2 evita duplo ritmo de 60 Hz fora de fase.
+        "sa2_renut_vblank_pacing" to false,
         "sa2_render_height_handheld" to renutHeight,
         // "Resolucao da tela" (28/10): a altura que a imagem ocupa na tela, refeita a cada gravacao.
         "swordman_resolution_choice" to if (resolution == InternalResolution.SCREEN) "screen" else resolution.label,
